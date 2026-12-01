@@ -27,6 +27,9 @@ public interface StudyHallRepository extends JpaRepository<StudyHall, Long>, Jpa
     @EntityGraph(attributePaths = "vendor")
     Page<StudyHall> findByVendor_VendorId(Long vendorId, Pageable pageable);
 
+    /** An incharge's halls. */
+    Page<StudyHall> findByVendor_VendorIdAndIdIn(Long vendorId, java.util.Collection<Long> ids, Pageable pageable);
+
     @EntityGraph(attributePaths = "vendor")
     Page<StudyHall> findByVendor_VendorIdAndStatus(Long vendorId, StudyHallStatus status, Pageable pageable);
 

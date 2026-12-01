@@ -14,13 +14,20 @@ public record OfferResponse(Long id, String title, String description, String im
                             BigDecimal discountValue, BigDecimal maxDiscount, BigDecimal minBookingAmount,
                             ApplicablePlan applicablePlan, boolean firstBookingOnly, String terms, Instant startAt,
                             Instant endAt, boolean active, boolean live, int priority, Instant createdAt,
-                            Instant updatedAt) {
+                            Instant updatedAt, Offer.TargetType targetType, java.util.List<Long> targetIds) {
 
     public static OfferResponse from(Offer offer, Instant now) {
         return new OfferResponse(offer.getId(), offer.getTitle(), offer.getDescription(), offer.getImageUrl(),
                 offer.getDiscountType(), offer.getDiscountValue(), offer.getMaxDiscount(), offer.getMinBookingAmount(),
                 offer.getApplicablePlan(), offer.isFirstBookingOnly(), offer.getTerms(), offer.getStartAt(),
                 offer.getEndAt(), offer.isActive(), offer.isLive(now), offer.getPriority(), offer.getCreatedAt(),
-                offer.getUpdatedAt());
+                offer.getUpdatedAt(), offer.getTargetType(), java.util.List.copyOf(offer.getTargetIds()));
+    }
+
+    /** For students: the audience rule is applied by the server; the targeted IDs are never shown. */
+    public OfferResponse withoutTargetIds() {
+        return new OfferResponse(id, title, description, imageUrl, discountType, discountValue, maxDiscount,
+                minBookingAmount, applicablePlan, firstBookingOnly, terms, startAt, endAt, active, live, priority,
+                createdAt, updatedAt, targetType, java.util.List.of());
     }
 }

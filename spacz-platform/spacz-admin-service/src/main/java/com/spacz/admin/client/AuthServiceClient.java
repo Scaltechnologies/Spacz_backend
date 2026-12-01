@@ -43,6 +43,15 @@ public class AuthServiceClient extends BaseServiceClient {
                 .body(ACCOUNT_PAGE));
     }
 
+    /** Student and vendor sign-ups per day. */
+    public com.fasterxml.jackson.databind.JsonNode signups(java.time.LocalDate from, java.time.LocalDate to) {
+        return execute(() -> restClient.get()
+                .uri(uri -> uri.path("/internal/accounts/signups").queryParam("from", from).queryParam("to", to).build())
+                .retrieve()
+                .onStatus(org.springframework.http.HttpStatusCode::isError, errorHandler())
+                .body(com.fasterxml.jackson.databind.JsonNode.class));
+    }
+
     public AccountDto getAccount(Long accountId) {
         return execute(() -> restClient.get()
                 .uri("/internal/accounts/{id}", accountId)

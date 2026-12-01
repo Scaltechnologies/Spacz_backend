@@ -1,5 +1,6 @@
 package com.spacz.studyhall.service.impl;
 
+import com.spacz.studyhall.incharge.InchargeGuard;
 import com.spacz.studyhall.client.UserServiceClient;
 import com.spacz.studyhall.client.dto.UserSummaryDto;
 import com.spacz.studyhall.config.BookingProperties;
@@ -80,6 +81,7 @@ public class EnrollmentServiceImpl implements EnrollmentService {
         }
         Specification<Enrollment> spec = Specification.where(EnrollmentSpecifications.fetchDetails())
                 .and(EnrollmentSpecifications.forVendor(vendorId))
+                .and(EnrollmentSpecifications.inInchargeScope(InchargeGuard.current()))
                 .and(EnrollmentSpecifications.forHall(studyHallId))
                 .and(EnrollmentSpecifications.withStatus(status))
                 .and(EnrollmentSpecifications.forProgram(programId))
@@ -95,6 +97,10 @@ public class EnrollmentServiceImpl implements EnrollmentService {
     @Transactional
     public EnrollmentResponse create(Long vendorId, Long studyHallId, CreateEnrollmentRequest request) {
         StudyHall hall = vendorAccess.writableHall(vendorId, studyHallId);
+        if (request.seatId() == null) {
+            // a floor-only incharge adds students to seats on its floors
+            InchargeGuard.requireWholeHall(studyHallId);
+        }
         Map<Long, UserSummaryDto> accounts = Map.of();
         if (request.userId() != null) {
             accounts = userServiceClient.findUsers(Set.of(request.userId())).stream()
@@ -130,6 +136,9 @@ public class EnrollmentServiceImpl implements EnrollmentService {
         vendorAccess.writableHall(vendorId, studyHallId);
         Enrollment enrollment = enrollmentRepository.findByIdAndStudyHallId(enrollmentId, studyHallId)
                 .orElseThrow(() -> new ResourceNotFoundException("Enrollment", enrollmentId));
+        if (!InchargeGuard.allowsEnrollment(enrollment)) {
+            throw new ResourceNotFoundException("Enrollment", enrollmentId);
+        }
         if (request.programId() != null) {
             enrollment.setProgram(program(request.programId()));
         }
@@ -204,6 +213,7 @@ public class EnrollmentServiceImpl implements EnrollmentService {
         Seat seat = seatRepository.findByIdForUpdate(seatId)
                 .filter(s -> s.getStudyHall().getId().equals(studyHallId))
                 .orElseThrow(() -> new ResourceNotFoundException("Seat", seatId));
+        InchargeGuard.requireSeat(seat);
         if (seat.getStatus() != SeatStatus.AVAILABLE) {
             throw new ConflictException("SEAT_UNAVAILABLE", "Seat " + seat.getSeatNumber() + " is " + seat.getStatus());
         }

@@ -87,8 +87,8 @@ public class AccountManagementServiceImpl implements AccountManagementService {
     @Override
     @Transactional
     public ImportAccountResult importAccount(ImportAccountRequest request) {
-        if (request.role() == Role.ADMIN) {
-            throw new BusinessRuleException("ADMIN accounts cannot be imported");
+        if (request.role() == Role.ADMIN || request.role() == Role.INCHARGE) {
+            throw new BusinessRuleException(request.role() + " accounts cannot be imported");
         }
         String phone = PhoneNumbers.normalize(request.phone(), otpProperties.defaultCountryCode());
         String email = request.email() == null || request.email().isBlank()

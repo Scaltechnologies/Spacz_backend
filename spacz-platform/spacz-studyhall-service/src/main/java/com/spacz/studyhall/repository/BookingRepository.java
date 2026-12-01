@@ -47,6 +47,22 @@ public interface BookingRepository extends JpaRepository<Booking, Long>, JpaSpec
                               @Param("startDate") LocalDate startDate, @Param("endDate") LocalDate endDate,
                               @Param("now") Instant now);
 
+    /** Same as {@link #existsUserOverlap}, ignoring the other seats of the given booking group. */
+    @Query("""
+            select count(b) > 0 from Booking b
+            where b.userId = :userId and b.studyHall.id = :hallId
+              and b.startDate <= :endDate and b.endDate >= :startDate
+              and (b.groupReference is null or b.groupReference <> :groupReference)
+              and (b.status = com.spacz.studyhall.entity.BookingStatus.CONFIRMED
+                   or (b.status = com.spacz.studyhall.entity.BookingStatus.PENDING and b.holdExpiresAt > :now))""")
+    boolean existsUserOverlapOutsideGroup(@Param("userId") Long userId, @Param("hallId") Long studyHallId,
+                                          @Param("startDate") LocalDate startDate, @Param("endDate") LocalDate endDate,
+                                          @Param("now") Instant now, @Param("groupReference") String groupReference);
+
+    /** Every seat of a multi-seat booking, oldest (the group's primary booking) first. */
+    @EntityGraph(attributePaths = {"studyHall", "seat", "program"})
+    List<Booking> findByGroupReferenceOrderByIdAsc(String groupReference);
+
     /** PENDING holds on this seat whose hold time has passed. */
     @Query("select b.id from Booking b where b.seat.id = :seatId and b.status = :pending and b.holdExpiresAt <= :now")
     List<Long> findStaleHoldIds(@Param("seatId") Long seatId, @Param("now") Instant now,

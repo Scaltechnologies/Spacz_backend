@@ -7,6 +7,8 @@ import com.spacz.studyhall.dto.booking.BookingResponse;
 import com.spacz.studyhall.dto.booking.AdminConfirmBookingRequest;
 import com.spacz.studyhall.dto.booking.CancelBookingRequest;
 import com.spacz.studyhall.dto.booking.CreateBookingRequest;
+import com.spacz.studyhall.dto.booking.CreateGroupBookingRequest;
+import com.spacz.studyhall.dto.booking.GroupQuoteResponse;
 import com.spacz.studyhall.entity.BookingStatus;
 import com.spacz.studyhall.history.HistoryService;
 import com.spacz.studyhall.history.HistoryViews.BookingHistory;
@@ -55,7 +57,7 @@ public class BookingController {
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasRole('USER')")
     @Operation(summary = "Book a seat",
-            description = "Creates a PENDING booking that holds the seat for 15 minutes; pay for it via POST /api/payments "
+            description = "Creates a PENDING booking that holds the seat for 10 minutes; pay for it via POST /api/payments "
                     + "(the booking is confirmed when the payment succeeds). "
                     + "The price is computed on the server; 409 SEAT_UNAVAILABLE when someone else got the seat.")
     public BookingResponse create(@AuthenticationPrincipal AuthenticatedUser user,
@@ -72,6 +74,29 @@ public class BookingController {
     public BookingQuoteResponse quote(@AuthenticationPrincipal AuthenticatedUser user,
                                       @Valid @RequestBody CreateBookingRequest request) {
         return bookingService.quote(user.userId(), request);
+    }
+
+    @PostMapping("/group")
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasRole('USER')")
+    @Operation(summary = "Book several seats together (yourself and friends)",
+            description = "2 to 10 seats of one hall for the same dates and plan. Creates one PENDING booking per seat, "
+                    + "all or none, holding every seat for 10 minutes; one POST /api/payments (with any seat's booking "
+                    + "ID) pays for all of them. 409 SEAT_UNAVAILABLE names the seats someone else holds; "
+                    + "409 DUPLICATE_BOOKING when you already have a booking in this hall for these dates.")
+    public BookingResponse createGroup(@AuthenticationPrincipal AuthenticatedUser user,
+                                       @Valid @RequestBody CreateGroupBookingRequest request) {
+        return bookingService.createGroup(user.userId(), request);
+    }
+
+    @PostMapping("/group/quote")
+    @PreAuthorize("hasRole('USER')")
+    @Operation(summary = "Price several seats booked together",
+            description = "Same body and validation as POST /api/bookings/group, without holding any seat: the price "
+                    + "of each seat and the total the single payment will charge.")
+    public GroupQuoteResponse quoteGroup(@AuthenticationPrincipal AuthenticatedUser user,
+                                         @Valid @RequestBody CreateGroupBookingRequest request) {
+        return bookingService.quoteGroup(user.userId(), request);
     }
 
     @GetMapping("/me")

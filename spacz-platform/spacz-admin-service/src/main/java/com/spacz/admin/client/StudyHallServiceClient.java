@@ -248,6 +248,66 @@ public class StudyHallServiceClient extends BaseServiceClient {
                 .body(JsonNode.class));
     }
 
+    /** Pass-through JSON call to a studyhall-service internal endpoint (its validation and errors apply). */
+    public JsonNode call(org.springframework.http.HttpMethod method, String path, Map<String, ?> query, Object body,
+                         Object... uriVariables) {
+        return execute(() -> {
+            RestClient.RequestBodySpec spec = restClient.method(method).uri(uri -> {
+                uri.path(path);
+                if (query != null) {
+                    query.forEach((k, v) -> {
+                        if (v != null) uri.queryParam(k, v);
+                    });
+                }
+                return uri.build(uriVariables);
+            });
+            if (body != null) {
+                spec.contentType(org.springframework.http.MediaType.APPLICATION_JSON).body(body);
+            }
+            return spec.retrieve().onStatus(HttpStatusCode::isError, errorHandler()).body(JsonNode.class);
+        });
+    }
+
+    /** A file from studyhall-service (e.g. a KYC document), with its content type. */
+    public org.springframework.http.ResponseEntity<byte[]> file(String path, Object... uriVariables) {
+        return execute(() -> restClient.get().uri(path, uriVariables).retrieve()
+                .onStatus(HttpStatusCode::isError, errorHandler()).toEntity(byte[].class));
+    }
+
+    /** Forwards a multipart upload (field "file") plus query parameters. */
+    public JsonNode upload(String path, org.springframework.web.multipart.MultipartFile file, Map<String, ?> query,
+                           Object... uriVariables) {
+        byte[] bytes;
+        try {
+            bytes = file.getBytes();
+        } catch (java.io.IOException e) {
+            throw new com.spacz.admin.exception.BusinessRuleException("UPLOAD_FAILED", "The file could not be read");
+        }
+        String filename = file.getOriginalFilename() != null ? file.getOriginalFilename() : "upload";
+        org.springframework.util.LinkedMultiValueMap<String, Object> form = new org.springframework.util.LinkedMultiValueMap<>();
+        org.springframework.http.HttpHeaders partHeaders = new org.springframework.http.HttpHeaders();
+        partHeaders.setContentType(org.springframework.http.MediaType.parseMediaType(
+                file.getContentType() != null ? file.getContentType() : "application/octet-stream"));
+        form.add("file", new org.springframework.http.HttpEntity<>(new org.springframework.core.io.ByteArrayResource(bytes) {
+            @Override
+            public String getFilename() {
+                return filename;
+            }
+        }, partHeaders));
+        return execute(() -> restClient.post().uri(uri -> {
+                    uri.path(path);
+                    if (query != null) {
+                        query.forEach((k, v) -> {
+                            if (v != null) uri.queryParam(k, v);
+                        });
+                    }
+                    return uri.build(uriVariables);
+                })
+                .contentType(org.springframework.http.MediaType.MULTIPART_FORM_DATA)
+                .body(form)
+                .retrieve().onStatus(HttpStatusCode::isError, errorHandler()).body(JsonNode.class));
+    }
+
     public StudyHallStatsDto stats() {
         return execute(() -> restClient.get()
                 .uri("/internal/stats")

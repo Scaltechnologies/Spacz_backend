@@ -1,5 +1,6 @@
 package com.spacz.studyhall.service.impl;
 
+import com.spacz.studyhall.incharge.InchargeGuard;
 import com.spacz.studyhall.client.UserServiceClient;
 import com.spacz.studyhall.client.dto.UserSummaryDto;
 import com.spacz.studyhall.config.BookingProperties;
@@ -7,6 +8,8 @@ import com.spacz.studyhall.dto.PageResponse;
 import com.spacz.studyhall.dto.booking.BookingQuoteResponse;
 import com.spacz.studyhall.dto.booking.BookingResponse;
 import com.spacz.studyhall.dto.booking.CreateBookingRequest;
+import com.spacz.studyhall.dto.booking.CreateGroupBookingRequest;
+import com.spacz.studyhall.dto.booking.GroupQuoteResponse;
 import com.spacz.studyhall.dto.booking.VendorBookingResponse;
 import com.spacz.studyhall.dto.enrollment.StudentInfo;
 import com.spacz.studyhall.entity.Booking;
@@ -57,6 +60,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -120,7 +125,7 @@ public class BookingServiceImpl implements BookingService {
 
         Booking booking = Booking.hold(newReference(), userId, seat, program, plan, start, end, unitPrice,
                 now.plus(properties.holdDuration()));
-        booking.applyPricing(pricing.price(userId, plan, start, end, unitPrice, now));
+        booking.applyPricing(pricing.price(userId, hall.getId(), hall.getVendor().getVendorId(), plan, start, end, unitPrice, now));
         if (properties.autoConfirm()) {
             // Dev/demo only: bypasses payment entirely. BOOKING_AUTO_CONFIRM must be false wherever payments are used.
             booking.confirm(now);
@@ -145,6 +150,147 @@ public class BookingServiceImpl implements BookingService {
         return mapper.toResponse(booking);
     }
 
+    /**
+     * Multi-seat booking. Same protections as {@link #create} for every seat: seats are locked in ID order (so two
+     * group bookings can't deadlock), stale holds released, overlaps checked, and the exclusion constraint is the
+     * backstop. Any failure rolls back every seat. The student's own overlap rule (one booking per hall for the
+     * same dates) is checked once for the whole group; the group's own seats don't count against it.
+     */
+    @Override
+    @Transactional
+    public BookingResponse createGroup(Long userId, CreateGroupBookingRequest request) {
+        Instant now = clock.instant();
+        BookingPlan plan = request.forSeat(null).effectivePlan();
+        LocalDate start = request.startDate();
+        LocalDate end = request.forSeat(null).effectiveEndDate();
+        validateDates(plan, start, end, today());
+
+        List<Seat> seats = lockSeats(request.seatIds());
+        Program program = null;
+        if (request.programId() != null) {
+            program = programRepository.findById(request.programId()).filter(Program::isActive)
+                    .orElseThrow(() -> new ResourceNotFoundException("Program", request.programId()));
+        }
+        StudyHall hall = seats.get(0).getStudyHall();
+        List<BigDecimal> unitPrices = new ArrayList<>();
+        for (Seat seat : seats) {
+            unitPrices.add(bookableUnitPrice(seat, request.studyHallId(), plan));
+            expireStaleHolds(seat.getId(), now);
+        }
+        checkGroupAvailability(userId, hall, seats, start, end, now);
+
+        String groupReference = newGroupReference();
+        Instant holdUntil = now.plus(properties.holdDuration());
+        List<Booking> created = new ArrayList<>();
+        for (int i = 0; i < seats.size(); i++) {
+            Seat seat = seats.get(i);
+            Booking booking = Booking.hold(newReference(), userId, seat, program, plan, start, end, unitPrices.get(i),
+                    holdUntil);
+            booking.joinGroup(groupReference);
+            booking.applyPricing(pricing.price(userId, hall.getId(), hall.getVendor().getVendorId(), plan, start, end,
+                    unitPrices.get(i), now, i == 0));
+            if (properties.autoConfirm()) {
+                booking.confirm(now); // dev/demo only, as for single bookings
+            }
+            try {
+                created.add(bookingRepository.saveAndFlush(booking));
+            } catch (DataIntegrityViolationException ex) {
+                throw new ConflictException("SEAT_UNAVAILABLE",
+                        "Seat " + seat.getSeatNumber() + " is already booked for some of the selected dates");
+            }
+        }
+        String seatList = seats.stream().map(Seat::getSeatNumber).collect(Collectors.joining(", "));
+        log.info("Group booking {} created: user {} seats {} {} {}..{}", groupReference, userId, seatList, plan, start, end);
+        for (Booking booking : created) {
+            recordStatus(booking, null, ActorType.USER, userId, null, booking.getStatus() == BookingStatus.CONFIRMED
+                    ? "Booked with " + (seats.size() - 1) + " other seat(s) (auto-confirmed, no payment)"
+                    : "Booked with " + (seats.size() - 1) + " other seat(s) (" + groupReference + "); seat held");
+            if (booking.getStatus() == BookingStatus.CONFIRMED) {
+                enrollmentService.recordConfirmedBooking(booking);
+            }
+        }
+        Booking primary = created.get(0);
+        publish(primary, "BOOKING_CREATED", "Booked " + seats.size() + " seats (" + seatList + ") at " + hall.getName()
+                + " from " + start + " to " + end);
+        return mapper.toResponse(primary).withGroup(mapper.toGroupSummary(created));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public GroupQuoteResponse quoteGroup(Long userId, CreateGroupBookingRequest request) {
+        Instant now = clock.instant();
+        BookingPlan plan = request.forSeat(null).effectivePlan();
+        LocalDate start = request.startDate();
+        LocalDate end = request.forSeat(null).effectiveEndDate();
+        validateDates(plan, start, end, today());
+
+        List<Seat> seats = new ArrayList<>();
+        for (Long seatId : request.seatIds().stream().sorted().toList()) {
+            seats.add(seatRepository.findById(seatId).orElseThrow(() -> new ResourceNotFoundException("Seat", seatId)));
+        }
+        StudyHall hall = seats.get(0).getStudyHall();
+        List<BookingQuoteResponse> quotes = new ArrayList<>();
+        List<BigDecimal> unitPrices = new ArrayList<>();
+        for (Seat seat : seats) {
+            unitPrices.add(bookableUnitPrice(seat, request.studyHallId(), plan));
+        }
+        checkGroupAvailability(userId, hall, seats, start, end, now);
+        BigDecimal base = BigDecimal.ZERO, discount = BigDecimal.ZERO, fees = BigDecimal.ZERO, taxes = BigDecimal.ZERO,
+                total = BigDecimal.ZERO;
+        long units = 0;
+        for (int i = 0; i < seats.size(); i++) {
+            Seat seat = seats.get(i);
+            PriceBreakdown price = pricing.price(userId, hall.getId(), hall.getVendor().getVendorId(), plan, start, end,
+                    unitPrices.get(i), now, i == 0);
+            quotes.add(new BookingQuoteResponse(hall.getId(), hall.getName(), seat.getId(), seat.getSeatNumber(), plan,
+                    start, end, price.units(), price.unitPrice(), price.baseAmount(), price.discountAmount(),
+                    price.offerId(), price.offerTitle(), price.platformCharges(), price.taxes(), price.total()));
+            units = price.units();
+            base = base.add(price.baseAmount());
+            discount = discount.add(price.discountAmount());
+            fees = fees.add(price.platformCharges());
+            taxes = taxes.add(price.taxes());
+            total = total.add(price.total());
+        }
+        return new GroupQuoteResponse(hall.getId(), hall.getName(), plan, start, end, units, quotes, base, discount,
+                fees, taxes, total);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Long paymentBookingId(Long bookingId) {
+        return bookingRepository.findById(bookingId)
+                .filter(Booking::isGrouped)
+                .map(b -> bookingRepository.findByGroupReferenceOrderByIdAsc(b.getGroupReference()).get(0).getId())
+                .orElse(bookingId);
+    }
+
+    /** Row-locks the seats in ascending ID order: concurrent requests for overlapping seat sets queue, never deadlock. */
+    private List<Seat> lockSeats(List<Long> seatIds) {
+        List<Seat> seats = new ArrayList<>();
+        for (Long seatId : seatIds.stream().sorted().toList()) {
+            seats.add(seatRepository.findByIdForUpdate(seatId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Seat", seatId)));
+        }
+        return seats;
+    }
+
+    private void checkGroupAvailability(Long userId, StudyHall hall, List<Seat> seats, LocalDate start, LocalDate end,
+                                        Instant now) {
+        List<String> taken = seats.stream()
+                .filter(seat -> bookingRepository.existsOverlapping(seat.getId(), start, end, BookingStatus.OCCUPYING))
+                .map(Seat::getSeatNumber).toList();
+        if (!taken.isEmpty()) {
+            throw new ConflictException("SEAT_UNAVAILABLE", (taken.size() == 1 ? "Seat " : "Seats ")
+                    + String.join(", ", taken) + (taken.size() == 1 ? " is" : " are")
+                    + " already booked for some of the selected dates");
+        }
+        if (bookingRepository.existsUserOverlap(userId, hall.getId(), start, end, now)) {
+            throw new ConflictException("DUPLICATE_BOOKING",
+                    "You already have a booking in this study hall for some of these dates");
+        }
+    }
+
     /** Same validation and pricing as {@link #create}, without holding the seat. */
     @Override
     @Transactional(readOnly = true)
@@ -161,7 +307,7 @@ public class BookingServiceImpl implements BookingService {
         BigDecimal unitPrice = bookableUnitPrice(seat, request.studyHallId(), plan);
         checkAvailability(userId, seat, start, end, now);
 
-        PriceBreakdown price = pricing.price(userId, plan, start, end, unitPrice, now);
+        PriceBreakdown price = pricing.price(userId, hall.getId(), hall.getVendor().getVendorId(), plan, start, end, unitPrice, now);
         return new BookingQuoteResponse(hall.getId(), hall.getName(), seat.getId(), seat.getSeatNumber(), plan, start,
                 end, price.units(), price.unitPrice(), price.baseAmount(), price.discountAmount(), price.offerId(),
                 price.offerTitle(), price.platformCharges(), price.taxes(), price.total());
@@ -225,6 +371,9 @@ public class BookingServiceImpl implements BookingService {
     public PaidConfirmation confirmAfterPayment(Long bookingId, Long paymentId, ActorType actorType, Long actorId) {
         Booking booking = bookingRepository.findDetailed(bookingId)
                 .orElseThrow(() -> new ResourceNotFoundException("Booking", bookingId));
+        if (booking.isGrouped()) {
+            return confirmGroupAfterPayment(booking.getGroupReference(), paymentId, actorType, actorId);
+        }
         Seat seat = seatRepository.findByIdForUpdate(booking.getSeat().getId())
                 .orElseThrow(() -> new ResourceNotFoundException("Seat", booking.getSeat().getId()));
         // Re-read under the seat lock: the lifecycle job may have expired the hold meanwhile.
@@ -263,6 +412,63 @@ public class BookingServiceImpl implements BookingService {
         return PaidConfirmation.CONFIRMED;
     }
 
+    /**
+     * One payment pays every seat of the group: all seats still part of it are confirmed together, or none is
+     * (SEAT_LOST → the caller refunds the whole payment). Seats are locked in ID order, as at creation.
+     */
+    private PaidConfirmation confirmGroupAfterPayment(String groupReference, Long paymentId, ActorType actorType,
+                                                      Long actorId) {
+        List<Booking> members = bookingRepository.findByGroupReferenceOrderByIdAsc(groupReference);
+        List<Booking> bySeat = members.stream().sorted(Comparator.comparing(b -> b.getSeat().getId())).toList();
+        for (Booking member : bySeat) {
+            seatRepository.findByIdForUpdate(member.getSeat().getId());
+        }
+        entityManager.flush();
+        members.forEach(entityManager::refresh);
+        Instant now = clock.instant();
+
+        if (members.stream().allMatch(b -> b.getStatus() == BookingStatus.CONFIRMED
+                || b.getStatus() == BookingStatus.COMPLETED || b.getStatus() == BookingStatus.CANCELLED)
+                && members.stream().anyMatch(b -> b.getStatus() != BookingStatus.CANCELLED)) {
+            return PaidConfirmation.ALREADY_CONFIRMED;
+        }
+        // The payment's amount covered every seat that was still held when it was created: if any of them was
+        // cancelled since, or lost to someone else after expiring, the group can't be confirmed as paid.
+        for (Booking member : members) {
+            switch (member.getStatus()) {
+                case CANCELLED -> {
+                    return PaidConfirmation.SEAT_LOST;
+                }
+                case EXPIRED -> {
+                    expireStaleHolds(member.getSeat().getId(), now);
+                    if (bookingRepository.existsOverlapping(member.getSeat().getId(), member.getStartDate(),
+                            member.getEndDate(), BookingStatus.OCCUPYING)
+                            || bookingRepository.existsUserOverlapOutsideGroup(member.getUserId(),
+                            member.getStudyHall().getId(), member.getStartDate(), member.getEndDate(), now,
+                            groupReference)) {
+                        return PaidConfirmation.SEAT_LOST;
+                    }
+                }
+                default -> {
+                    // PENDING (even past its hold) still occupies its seat; CONFIRMED stays as it is.
+                }
+            }
+        }
+        for (Booking member : members) {
+            if (member.getStatus() == BookingStatus.CONFIRMED || member.getStatus() == BookingStatus.COMPLETED) {
+                continue;
+            }
+            BookingStatus previous = member.getStatus();
+            member.confirmAfterPayment(now);
+            bookingRepository.saveAndFlush(member);
+            recordStatus(member, previous, actorType, actorId, paymentId, actorType == ActorType.VENDOR
+                    ? "Group payment collected at the hall and confirmed by the vendor" : "Group payment received");
+            enrollmentService.recordConfirmedBooking(member);
+            publish(member, "BOOKING_CONFIRMED", "Booking " + member.getBookingReference() + " confirmed by payment");
+        }
+        return PaidConfirmation.CONFIRMED;
+    }
+
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public void extendHoldForPayment(Long bookingId, Instant until) {
@@ -280,7 +486,18 @@ public class BookingServiceImpl implements BookingService {
         recordStatus(booking, previous, ActorType.USER, userId, null,
                 cleanReason == null ? "Cancelled by the student" : "Cancelled by the student: " + cleanReason);
         publish(booking, "BOOKING_CANCELLED", "Booking " + booking.getBookingReference() + " cancelled");
-        return mapper.toResponse(booking);
+        if (previous == BookingStatus.PENDING && booking.isGrouped()) {
+            // An unpaid group is one checkout: cancelling one held seat releases the others still held with it.
+            for (Booking member : bookingRepository.findByGroupReferenceOrderByIdAsc(booking.getGroupReference())) {
+                if (!member.getId().equals(booking.getId()) && member.getStatus() == BookingStatus.PENDING) {
+                    member.cancel(cleanReason, clock.instant(), today());
+                    bookingRepository.saveAndFlush(member);
+                    recordStatus(member, BookingStatus.PENDING, ActorType.USER, userId, null,
+                            "Cancelled with seat " + booking.getSeat().getSeatNumber() + " (same checkout)");
+                }
+            }
+        }
+        return withGroup(booking);
     }
 
     @Override
@@ -300,11 +517,19 @@ public class BookingServiceImpl implements BookingService {
                 .orElseThrow(() -> new ResourceNotFoundException("Booking", bookingId));
         boolean allowed = caller.isAdmin()
                 || (caller.isUser() && booking.getUserId().equals(caller.userId()))
-                || (caller.isVendor() && booking.getStudyHall().isOwnedBy(caller.userId()));
+                || (caller.isPartner() && booking.getStudyHall().isOwnedBy(caller.userId())
+                    && InchargeGuard.allowsBooking(booking));
         if (!allowed) {
             throw new ResourceNotFoundException("Booking", bookingId);
         }
-        return mapper.toResponse(booking);
+        return withGroup(booking);
+    }
+
+    private BookingResponse withGroup(Booking booking) {
+        BookingResponse response = mapper.toResponse(booking);
+        return booking.isGrouped()
+                ? response.withGroup(mapper.toGroupSummary(bookingRepository.findByGroupReferenceOrderByIdAsc(booking.getGroupReference())))
+                : response;
     }
 
     @Override
@@ -318,6 +543,7 @@ public class BookingServiceImpl implements BookingService {
         }
         Specification<Booking> spec = Specification.where(BookingSpecifications.fetchHallAndSeat())
                 .and(BookingSpecifications.forVendor(vendorId))
+                .and(BookingSpecifications.inInchargeScope(InchargeGuard.current()))
                 .and(BookingSpecifications.forHall(studyHallId))
                 .and(BookingSpecifications.withStatus(status))
                 .and(BookingSpecifications.overlapping(from, to));
@@ -436,6 +662,11 @@ public class BookingServiceImpl implements BookingService {
 
     private LocalDate today() {
         return LocalDate.now(clock.withZone(properties.zone()));
+    }
+
+    /** "GRP-" + 10 characters: fits bookings.group_reference (20). */
+    static String newGroupReference() {
+        return "GRP-" + newReference().substring(4);
     }
 
     static String newReference() {

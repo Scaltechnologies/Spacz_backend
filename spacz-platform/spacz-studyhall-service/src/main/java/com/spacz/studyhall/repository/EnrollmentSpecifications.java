@@ -1,5 +1,6 @@
 package com.spacz.studyhall.repository;
 
+import com.spacz.studyhall.incharge.InchargeScope;
 import com.spacz.studyhall.entity.Enrollment;
 import com.spacz.studyhall.entity.EnrollmentStatus;
 import jakarta.persistence.criteria.JoinType;
@@ -26,6 +27,16 @@ public final class EnrollmentSpecifications {
 
     public static Specification<Enrollment> forVendor(Long vendorId) {
         return (root, query, cb) -> cb.equal(root.get("studyHall").get("vendor").get("vendorId"), vendorId);
+    }
+
+    /** An incharge's enrollments: whole assigned halls, or seats on assigned floors. null (no filter) for everyone else. */
+    public static Specification<Enrollment> inInchargeScope(InchargeScope scope) {
+        if (scope == null) {
+            return null;
+        }
+        java.util.Set<Long> halls = scope.wholeHalls().isEmpty() ? java.util.Set.of(-1L) : scope.wholeHalls();
+        java.util.Set<Long> seats = scope.floorSeatIds().isEmpty() ? java.util.Set.of(-1L) : scope.floorSeatIds();
+        return (root, query, cb) -> cb.or(root.get("studyHall").get("id").in(halls), root.get("seat").get("id").in(seats));
     }
 
     public static Specification<Enrollment> forHall(Long studyHallId) {

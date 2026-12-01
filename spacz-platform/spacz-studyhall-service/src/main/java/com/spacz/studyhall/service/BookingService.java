@@ -4,6 +4,8 @@ import com.spacz.studyhall.dto.PageResponse;
 import com.spacz.studyhall.dto.booking.BookingQuoteResponse;
 import com.spacz.studyhall.dto.booking.BookingResponse;
 import com.spacz.studyhall.dto.booking.CreateBookingRequest;
+import com.spacz.studyhall.dto.booking.CreateGroupBookingRequest;
+import com.spacz.studyhall.dto.booking.GroupQuoteResponse;
 import com.spacz.studyhall.dto.booking.VendorBookingResponse;
 import com.spacz.studyhall.entity.BookingStatus;
 import com.spacz.studyhall.security.AuthenticatedUser;
@@ -17,6 +19,19 @@ public interface BookingService {
 
     /** Validates a prospective booking and returns its server-computed price without holding the seat. */
     BookingQuoteResponse quote(Long userId, CreateBookingRequest request);
+
+    /**
+     * Books several seats in one go (the student and friends): one PENDING booking per seat, all created in one
+     * transaction or none, linked by a group reference and paid with one payment. Returns the primary booking
+     * with the whole group in {@code group}.
+     */
+    BookingResponse createGroup(Long userId, CreateGroupBookingRequest request);
+
+    /** Same validation and pricing as {@link #createGroup}, without holding any seat. */
+    GroupQuoteResponse quoteGroup(Long userId, CreateGroupBookingRequest request);
+
+    /** The booking a payment for {@code bookingId} is attached to: the group's primary booking, else itself. */
+    Long paymentBookingId(Long bookingId);
 
     /**
      * ADMIN manual/offline override: confirms a PENDING booking without a payment (e.g. paid outside the

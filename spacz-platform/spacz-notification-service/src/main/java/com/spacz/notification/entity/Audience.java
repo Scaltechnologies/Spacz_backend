@@ -16,7 +16,8 @@ public enum Audience {
 
     /** The audiences whose broadcasts an account with this role sees. */
     public static List<Audience> visibleTo(Role role) {
-        return List.of(Audience.valueOf(role.name()), ALL);
+        // an incharge (owner's staff) has no audience of its own: it sees announcements to everyone
+        return role == Role.INCHARGE ? List.of(ALL) : List.of(Audience.valueOf(role.name()), ALL);
     }
 
     /** Roles reached by a broadcast to this audience. */

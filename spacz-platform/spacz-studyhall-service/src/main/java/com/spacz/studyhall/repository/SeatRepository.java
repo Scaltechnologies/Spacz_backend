@@ -50,4 +50,8 @@ public interface SeatRepository extends JpaRepository<Seat, Long> {
 
     @Query("select s.studyHall.id, count(s) from Seat s where s.studyHall.id in :hallIds and s.status = :status group by s.studyHall.id")
     List<Object[]> countByHallIdsAndStatus(@Param("hallIds") Collection<Long> hallIds, @Param("status") SeatStatus status);
+
+    /** Ids of every seat on the given floors (incharge floor assignments). */
+    @org.springframework.data.jpa.repository.Query("select s.id from Seat s where s.block.floor.id in :floorIds")
+    java.util.List<Long> findIdsByFloorIds(@org.springframework.data.repository.query.Param("floorIds") java.util.Collection<Long> floorIds);
 }

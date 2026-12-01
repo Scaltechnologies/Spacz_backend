@@ -29,7 +29,7 @@ spring:
         - id: studyhall-service
           uri: ${STUDYHALL_SERVICE_URL:http://localhost:8083}
           predicates:
-            - Path=/api/vendors/**,/api/studyhalls/**,/api/programs/**,/api/amenities/**,/api/bookings/**,/api/payments/**
+            - Path=/api/vendors/**,/api/studyhalls/**,/api/programs/**,/api/amenities/**,/api/bookings/**,/api/payments/**,/api/incharge,/api/incharge/**
         # Legacy Partner-app contract (formerly spacz-partner-service), served by studyhall-service.
         - id: studyhall-legacy-partner-api
           uri: ${STUDYHALL_SERVICE_URL:http://localhost:8083}
@@ -45,7 +45,7 @@ spring:
         - id: admin-content
           uri: ${ADMIN_SERVICE_URL:http://localhost:8084}
           predicates:
-            - Path=/api/offers,/api/offers/**,/api/notifications
+            - Path=/api/offers,/api/offers/**,/api/notifications,/api/media/admin/**,/api/banners,/api/banners/**
         # Notification inbox, push devices, preferences and admin sending (everything below /api/notifications/).
         - id: notification-service
           uri: ${NOTIFICATION_SERVICE_URL:http://localhost:8085}

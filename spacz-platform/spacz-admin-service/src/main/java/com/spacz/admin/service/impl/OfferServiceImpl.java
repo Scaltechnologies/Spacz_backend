@@ -122,6 +122,12 @@ public class OfferServiceImpl implements OfferService {
         offer.setEndAt(request.endAt());
         offer.setActive(request.active() == null || request.active());
         offer.setPriority(request.priority() != null ? request.priority() : 0);
+        Offer.TargetType target = request.targetType() != null ? request.targetType() : Offer.TargetType.ALL_USERS;
+        offer.setTargetType(target);
+        offer.getTargetIds().clear();
+        if (target != Offer.TargetType.ALL_USERS && request.targetIds() != null) {
+            offer.getTargetIds().addAll(request.targetIds());
+        }
     }
 
     private static String blankToNull(String value) {

@@ -4,6 +4,9 @@ import com.spacz.auth.dto.AccountResponse;
 import com.spacz.auth.dto.AuthResponse;
 import com.spacz.auth.dto.ChangePasswordRequest;
 import com.spacz.auth.dto.LoginRequest;
+import com.spacz.auth.dto.PinLoginRequest;
+import com.spacz.auth.dto.PinRegisterRequest;
+import com.spacz.auth.dto.SetPinRequest;
 import com.spacz.auth.dto.RegisterRequest;
 import com.spacz.auth.dto.RegisterUserRequest;
 import com.spacz.auth.dto.RegisterVendorRequest;
@@ -33,4 +36,16 @@ public interface AuthService {
      * Bookings and payments stay as anonymous financial records. Students only (403 for vendors and admins).
      */
     void deleteOwnAccount(Long accountId);
+
+    /** Creates a student or vendor account that logs in with email/phone + a 4-digit PIN (BCrypt-hashed). */
+    AuthResponse registerWithPin(PinRegisterRequest request);
+
+    /**
+     * Email or phone + PIN. The account type comes back in the response (`user.role`). Admin accounts cannot
+     * use PIN login; wrong PINs count towards the same lockout as passwords.
+     */
+    AuthResponse loginWithPin(PinLoginRequest request);
+
+    /** Sets or changes the PIN of the signed-in student or vendor (the current PIN is needed to change it). */
+    void setPin(Long accountId, SetPinRequest request);
 }

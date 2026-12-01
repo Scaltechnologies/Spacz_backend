@@ -56,6 +56,10 @@ public class SecurityConfig {
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         // student-facing content: live offers are public, notifications need a login
                         .requestMatchers(HttpMethod.GET, "/api/offers").permitAll()
+                        // uploaded offer / announcement images are shown to students and in push messages
+                        .requestMatchers(HttpMethod.GET, "/api/media/admin/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/banners").permitAll()
+                        .requestMatchers("/api/banners/**").hasRole("VENDOR")
                         .requestMatchers(HttpMethod.GET, "/api/notifications").authenticated()
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(oauth -> oauth

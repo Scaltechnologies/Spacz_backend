@@ -1,5 +1,6 @@
 package com.spacz.studyhall.service.impl;
 
+import com.spacz.studyhall.incharge.InchargeGuard;
 import com.spacz.studyhall.config.StudyHallProperties;
 import com.spacz.studyhall.dto.seat.BlockLayoutResponse;
 import com.spacz.studyhall.dto.seat.BlockResponse;
@@ -87,6 +88,7 @@ public class SeatingServiceImpl implements SeatingService {
     @Transactional
     public FloorResponse createFloor(Long vendorId, Long studyHallId, FloorRequest request) {
         StudyHall hall = vendorAccess.writableHall(vendorId, studyHallId);
+        InchargeGuard.requireWholeHall(studyHallId);
         if (floorRepository.existsByStudyHallIdAndFloorNumber(studyHallId, request.floorNumber())) {
             throw new DuplicateResourceException("Floor number " + request.floorNumber() + " already exists in this study hall");
         }
@@ -101,6 +103,7 @@ public class SeatingServiceImpl implements SeatingService {
     @Transactional
     public FloorResponse updateFloor(Long vendorId, Long studyHallId, Long floorId, FloorRequest request) {
         vendorAccess.writableHall(vendorId, studyHallId);
+        InchargeGuard.requireWholeHall(studyHallId);
         Floor floor = findFloor(studyHallId, floorId);
         if (floorRepository.existsByStudyHallIdAndFloorNumberAndIdNot(studyHallId, request.floorNumber(), floorId)) {
             throw new DuplicateResourceException("Floor number " + request.floorNumber() + " already exists in this study hall");
@@ -118,6 +121,7 @@ public class SeatingServiceImpl implements SeatingService {
     @Transactional
     public void deleteFloor(Long vendorId, Long studyHallId, Long floorId) {
         StudyHall hall = vendorAccess.writableHall(vendorId, studyHallId);
+        InchargeGuard.requireWholeHall(studyHallId);
         Floor floor = findFloor(studyHallId, floorId);
         if (blockRepository.existsByFloorId(floorId)) {
             throw new ConflictException("FLOOR_IN_USE", "This floor has blocks. Move or delete them first.");
@@ -136,7 +140,11 @@ public class SeatingServiceImpl implements SeatingService {
     @Transactional
     public BlockResponse createBlock(Long vendorId, Long studyHallId, CreateBlockRequest request) {
         StudyHall hall = vendorAccess.writableHall(vendorId, studyHallId);
+        if (request.floorId() == null) {
+            InchargeGuard.requireWholeHall(studyHallId);
+        }
         Floor floor = request.floorId() != null ? findFloor(studyHallId, request.floorId()) : hall.defaultFloor();
+        InchargeGuard.requireFloor(studyHallId, floor.getId());
         boolean templated = request.layoutTemplate() != null && !request.layoutTemplate().isBlank();
         String prefix = request.seatNumberPrefix() == null || request.seatNumberPrefix().isBlank()
                 ? "" : request.seatNumberPrefix().trim().toUpperCase(Locale.ROOT) + "-";
@@ -187,7 +195,9 @@ public class SeatingServiceImpl implements SeatingService {
     public BlockResponse updateBlock(Long vendorId, Long studyHallId, Long blockId, UpdateBlockRequest request) {
         vendorAccess.writableHall(vendorId, studyHallId);
         Block block = findBlock(studyHallId, blockId);
+        InchargeGuard.requireBlock(block);
         if (request.floorId() != null && !request.floorId().equals(block.getFloor().getId())) {
+            InchargeGuard.requireFloor(studyHallId, request.floorId());
             block.moveTo(findFloor(studyHallId, request.floorId()));
         }
         blockLayouts.of(block).resize(request.totalRows(), request.totalColumns());
@@ -205,7 +215,7 @@ public class SeatingServiceImpl implements SeatingService {
     @Transactional
     public void deleteBlock(Long vendorId, Long studyHallId, Long blockId) {
         vendorAccess.writableHall(vendorId, studyHallId);
-        findBlock(studyHallId, blockId);
+        InchargeGuard.requireBlock(findBlock(studyHallId, blockId));
         // Same rule as before (any booking or any enrollment on any of its seats), one query each.
         if (bookingRepository.existsBySeat_Block_Id(blockId) || enrollmentRepository.existsBySeat_Block_Id(blockId)) {
             throw new ConflictException("BLOCK_IN_USE", "This block has booking or student history. "
@@ -226,6 +236,7 @@ public class SeatingServiceImpl implements SeatingService {
     public BlockLayoutResponse updateLayout(Long vendorId, Long studyHallId, Long blockId, UpdateLayoutRequest request) {
         vendorAccess.writableHall(vendorId, studyHallId);
         Block block = findBlock(studyHallId, blockId);
+        InchargeGuard.requireBlock(block);
         BlockLayout layout = blockLayouts.of(block);
         layout.clearFeatures();
         layoutRepository.flush();
@@ -306,6 +317,7 @@ public class SeatingServiceImpl implements SeatingService {
     public SeatResponse createSeat(Long vendorId, Long studyHallId, CreateSeatRequest request) {
         vendorAccess.writableHall(vendorId, studyHallId);
         Block block = findBlock(studyHallId, request.blockId());
+        InchargeGuard.requireBlock(block);
         BlockLayout layout = blockLayouts.of(block);
         layout.requireFree(request.row(), request.column());
         String seatNumber = request.seatNumber().trim().toUpperCase(Locale.ROOT);
@@ -325,6 +337,7 @@ public class SeatingServiceImpl implements SeatingService {
         vendorAccess.writableHall(vendorId, studyHallId);
         Seat seat = seatRepository.findByIdAndStudyHallId(seatId, studyHallId)
                 .orElseThrow(() -> new ResourceNotFoundException("Seat", seatId));
+        InchargeGuard.requireSeat(seat);
         String seatNumber = request.seatNumber().trim().toUpperCase(Locale.ROOT);
         if (seatRepository.existsByStudyHallIdAndSeatNumberIgnoreCaseAndIdNot(studyHallId, seatNumber, seatId)) {
             throw new DuplicateResourceException("Seat number " + seatNumber + " already exists in this study hall");
@@ -348,6 +361,7 @@ public class SeatingServiceImpl implements SeatingService {
         vendorAccess.writableHall(vendorId, studyHallId);
         Seat seat = seatRepository.findByIdAndStudyHallId(seatId, studyHallId)
                 .orElseThrow(() -> new ResourceNotFoundException("Seat", seatId));
+        InchargeGuard.requireSeat(seat);
         if (bookingRepository.existsBySeat_Id(seatId) || enrollmentRepository.existsBySeat_Id(seatId)) {
             throw new ConflictException("SEAT_IN_USE", "This seat has booking or student history. Set it INACTIVE instead.");
         }

@@ -32,7 +32,17 @@ public record OfferRequest(
         @Schema(example = "2026-10-01T00:00:00Z") @NotNull Instant startAt,
         @Schema(example = "2027-03-27T18:29:59Z") @NotNull Instant endAt,
         @Schema(description = "Defaults to true") Boolean active,
-        @Schema(description = "Higher shows first; defaults to 0") Integer priority) {
+        @Schema(description = "Higher shows first; defaults to 0") Integer priority,
+        @Schema(description = "ALL_USERS (default), STUDY_HALLS, USERS or VENDORS") com.spacz.admin.entity.Offer.TargetType targetType,
+        @Schema(description = "Study hall / user / vendor IDs for a targeted offer")
+        @jakarta.validation.constraints.Size(max = 500) java.util.List<@NotNull Long> targetIds) {
+
+    @AssertTrue(message = "a targeted offer needs at least one study hall, user or vendor")
+    @Schema(hidden = true)
+    public boolean isTargetValid() {
+        return targetType == null || targetType == com.spacz.admin.entity.Offer.TargetType.ALL_USERS
+                || (targetIds != null && !targetIds.isEmpty());
+    }
 
     @AssertTrue(message = "endAt must be after startAt")
     @Schema(hidden = true)

@@ -13,6 +13,8 @@ public class JwtClaimsConverter implements Converter<Jwt, AbstractAuthentication
 
     public static final String CLAIM_USER_ID = "userId";
     public static final String CLAIM_ROLE = "role";
+    /** INCHARGE tokens only: the owning vendor's account id. */
+    public static final String CLAIM_OWNER_ID = "ownerId";
     public static final String CLAIM_EMAIL = "email";
 
     @Override

@@ -11,6 +11,9 @@ import com.spacz.auth.dto.AccountResponse;
 import com.spacz.auth.dto.AuthResponse;
 import com.spacz.auth.dto.ChangePasswordRequest;
 import com.spacz.auth.dto.LoginRequest;
+import com.spacz.auth.dto.PinLoginRequest;
+import com.spacz.auth.dto.PinRegisterRequest;
+import com.spacz.auth.dto.SetPinRequest;
 import com.spacz.auth.dto.RegisterRequest;
 import com.spacz.auth.dto.RegisterUserRequest;
 import com.spacz.auth.dto.RegisterVendorRequest;
@@ -45,6 +48,7 @@ import java.util.Optional;
 public class AuthServiceImpl implements AuthService {
 
     private static final String INVALID_LOGIN = "Invalid email or password";
+    private static final String INVALID_PIN_LOGIN = "Invalid email/phone or PIN";
     private static final String INVALID_REFRESH = "Refresh token is invalid or expired";
 
     private final UserAccountRepository accountRepository;
@@ -99,6 +103,7 @@ public class AuthServiceImpl implements AuthService {
                         request.businessName(), request.contactName(), request.phone(), request.city()));
             }
             case ADMIN -> throw new ForbiddenException("ADMIN accounts cannot be registered");
+            case INCHARGE -> throw new ForbiddenException("Incharge accounts are created by the study hall owner");
         };
     }
 
@@ -152,6 +157,86 @@ public class AuthServiceImpl implements AuthService {
         ensureActive(account);
         account.registerSuccessfulLogin(now);
         return tokenService.issueTokens(account);
+    }
+
+    @Override
+    @Transactional
+    public AuthResponse registerWithPin(PinRegisterRequest request) {
+        Role role = request.accountType();
+        if (role != Role.USER && role != Role.VENDOR) {
+            throw new ForbiddenException("Only student and vendor accounts can be created here");
+        }
+        String email = normalizeEmail(request.email());
+        String phone = PhoneNumbers.normalize(request.phone(), otpProperties.defaultCountryCode());
+        if (email != null && accountRepository.existsByEmail(email)) {
+            throw new DuplicateResourceException("An account with this email already exists");
+        }
+        if (phone != null && accountRepository.existsByPhone(phone)) {
+            throw new DuplicateResourceException("An account with this phone number already exists");
+        }
+        UserAccount account = UserAccount.create(email, phone, null, role);
+        account.setPinHash(passwordEncoder.encode(request.pin()));
+        // Flush now so a concurrent duplicate fails on the unique index before any downstream call.
+        account = accountRepository.saveAndFlush(account);
+
+        String name = request.name().trim();
+        // The profile is created while this transaction is open: if that call fails the account is rolled back.
+        if (role == Role.USER) {
+            int space = name.indexOf(' ');
+            String firstName = space < 0 ? name : name.substring(0, space);
+            String lastName = space < 0 ? null : trimToNull(name.substring(space + 1));
+            userServiceClient.createProfile(new CreateUserProfileRequest(account.getId(), email, firstName, lastName,
+                    phone, null));
+            auditEvents.record(account.getId(), role.name(), "USER_REGISTERED", "USER_ACCOUNT", account.getId(),
+                    "Student registered with PIN");
+        } else {
+            // The business name is added later in the partner app (Business information).
+            studyHallServiceClient.createVendorProfile(new CreateVendorProfileRequest(account.getId(), email, null,
+                    name, phone, null));
+            auditEvents.record(account.getId(), role.name(), "VENDOR_REGISTERED", "VENDOR", account.getId(),
+                    "Vendor registered with PIN");
+        }
+        log.info("Registered {} account {} with PIN", role, account.getId());
+        return tokenService.issueTokens(account);
+    }
+
+    @Override
+    @Transactional(noRollbackFor = {InvalidCredentialsException.class, ForbiddenException.class})
+    public AuthResponse loginWithPin(PinLoginRequest request) {
+        Instant now = clock.instant();
+        UserAccount account = findByIdentifier(request.identifier()).orElse(null);
+        // Unknown identifier, no PIN, or an admin account: the same answer and similar timing.
+        if (account == null || !account.hasPin() || account.getRole() == Role.ADMIN) {
+            passwordEncoder.matches(request.pin(), dummyPasswordHash);
+            throw new InvalidCredentialsException(INVALID_PIN_LOGIN);
+        }
+        if (account.isLocked(now)) {
+            throw new ForbiddenException("ACCOUNT_LOCKED",
+                    "Too many failed login attempts. Try again after " + account.getLockedUntil());
+        }
+        if (!passwordEncoder.matches(request.pin(), account.getPinHash())) {
+            account.registerFailedLogin(authProperties.maxFailedLogins(), authProperties.lockDuration(), now);
+            throw new InvalidCredentialsException(INVALID_PIN_LOGIN);
+        }
+        ensureActive(account);
+        account.registerSuccessfulLogin(now);
+        return tokenService.issueTokens(account);
+    }
+
+    @Override
+    @Transactional
+    public void setPin(Long accountId, SetPinRequest request) {
+        UserAccount account = accountRepository.findById(accountId)
+                .orElseThrow(() -> new ResourceNotFoundException("Account", accountId));
+        if (account.getRole() == Role.ADMIN) {
+            throw new ForbiddenException("Admin accounts sign in with a password");
+        }
+        if (account.hasPin() && (request.currentPin() == null
+                || !passwordEncoder.matches(request.currentPin(), account.getPinHash()))) {
+            throw new BusinessRuleException("INVALID_CURRENT_PIN", "Current PIN is incorrect");
+        }
+        account.setPinHash(passwordEncoder.encode(request.newPin()));
+        auditEvents.record(accountId, account.getRole().name(), "PIN_CHANGED", "ACCOUNT", accountId, "Login PIN set");
     }
 
     @Override
@@ -270,6 +355,11 @@ public class AuthServiceImpl implements AuthService {
         }
         if (account.getStatus() == AccountStatus.DISABLED) {
             throw new ForbiddenException("ACCOUNT_DISABLED", "This account has been disabled.");
+        }
+        // an incharge works for its owner: no access while the owner's account is not active
+        if (account.getRole() == Role.INCHARGE && (account.getOwner() == null || !account.getOwner().isActive())) {
+            throw new ForbiddenException("OWNER_ACCOUNT_INACTIVE",
+                    "The study hall owner's account is not active, so incharge access is paused.");
         }
     }
 

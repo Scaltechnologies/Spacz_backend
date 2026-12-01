@@ -1,5 +1,6 @@
 package com.spacz.studyhall.history;
 
+import com.spacz.studyhall.incharge.InchargeGuard;
 import com.spacz.studyhall.config.BookingProperties;
 import com.spacz.studyhall.dto.PageResponse;
 import com.spacz.studyhall.entity.Booking;
@@ -117,7 +118,8 @@ public class HistoryService {
                 .orElseThrow(() -> new ResourceNotFoundException("Booking", bookingId));
         boolean allowed = caller.isAdmin()
                 || (caller.isUser() && booking.getUserId().equals(caller.userId()))
-                || (caller.isVendor() && booking.getStudyHall().isOwnedBy(caller.userId()));
+                || (caller.isPartner() && booking.getStudyHall().isOwnedBy(caller.userId())
+                    && InchargeGuard.allowsBooking(booking));
         if (!allowed) {
             throw new ResourceNotFoundException("Booking", bookingId);
         }

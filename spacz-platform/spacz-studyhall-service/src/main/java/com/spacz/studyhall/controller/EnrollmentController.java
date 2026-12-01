@@ -38,7 +38,7 @@ import java.time.LocalDate;
 @RestController
 @RequestMapping("/api/studyhalls/{studyHallId}")
 @RequiredArgsConstructor
-@PreAuthorize("hasRole('VENDOR')")
+@PreAuthorize("hasAnyRole('VENDOR', 'INCHARGE')")
 @Tag(name = "Hall students & bookings", description = "The vendor's students (enrollments) and bookings of one hall")
 @SecurityRequirement(name = OpenApiConfig.BEARER)
 @ApiErrorResponses

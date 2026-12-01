@@ -32,6 +32,10 @@ public class AdminNotifier {
 
     /** An offer students can use right now (offers that start later are not announced). */
     public void offerLive(Offer offer) {
+        // Only offers for everyone are announced to every student; targeted offers are shown where they apply.
+        if (offer.getTargetType() != Offer.TargetType.ALL_USERS) {
+            return;
+        }
         String body = offer.getDescription() != null && !offer.getDescription().isBlank()
                 ? offer.getDescription() : "Save on your next study hall booking.";
         notifications.send(NotificationEvent.toAudience("USER", "OFFER", "OFFER_LIVE", "New offer: " + offer.getTitle(), body)

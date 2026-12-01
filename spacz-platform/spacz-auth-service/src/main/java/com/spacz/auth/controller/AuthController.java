@@ -8,6 +8,9 @@ import com.spacz.auth.dto.LoginRequest;
 import com.spacz.auth.dto.OtpRequest;
 import com.spacz.auth.dto.OtpRequestResponse;
 import com.spacz.auth.dto.OtpVerifyRequest;
+import com.spacz.auth.dto.PinLoginRequest;
+import com.spacz.auth.dto.PinRegisterRequest;
+import com.spacz.auth.dto.SetPinRequest;
 import com.spacz.auth.dto.RefreshTokenRequest;
 import com.spacz.auth.dto.RegisterRequest;
 import com.spacz.auth.dto.RegisterUserRequest;
@@ -96,6 +99,24 @@ public class AuthController {
         return otpService.verify(request);
     }
 
+    @PostMapping("/pin/register")
+    @ResponseStatus(HttpStatus.CREATED)
+    @Operation(summary = "Create a student (USER) or vendor (VENDOR) account with email/phone and a 4-digit PIN",
+            description = "The PIN is stored as a BCrypt hash. Returns tokens; `user.role` is the account type.")
+    @ApiResponse(responseCode = "409", description = "Email or phone already registered", content = @Content(schema = @Schema(implementation = ApiError.class)))
+    public AuthResponse registerWithPin(@Valid @RequestBody PinRegisterRequest request) {
+        return authService.registerWithPin(request);
+    }
+
+    @PostMapping("/pin/login")
+    @Operation(summary = "Log in with email or phone and the 4-digit PIN (students and vendors)",
+            description = "`user.role` in the response identifies the account type. Admin accounts are not accepted.")
+    @ApiResponse(responseCode = "401", description = "Invalid email/phone or PIN", content = @Content(schema = @Schema(implementation = ApiError.class)))
+    @ApiResponse(responseCode = "403", description = "ACCOUNT_LOCKED after repeated wrong PINs, or the account is suspended", content = @Content(schema = @Schema(implementation = ApiError.class)))
+    public AuthResponse loginWithPin(@Valid @RequestBody PinLoginRequest request) {
+        return authService.loginWithPin(request);
+    }
+
     @PostMapping("/refresh")
     @Operation(summary = "Exchange a refresh token for a new token pair",
             description = "Refresh tokens are single use. Reusing an already-rotated token revokes all sessions of the account.")
@@ -124,6 +145,14 @@ public class AuthController {
     public void changePassword(@AuthenticationPrincipal AuthenticatedUser user,
                                @Valid @RequestBody ChangePasswordRequest request) {
         authService.changePassword(user.userId(), request);
+    }
+
+    @PutMapping("/me/pin")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Set or change my login PIN (students and vendors)",
+            security = @SecurityRequirement(name = OpenApiConfig.BEARER))
+    public void setPin(@AuthenticationPrincipal AuthenticatedUser user, @Valid @RequestBody SetPinRequest request) {
+        authService.setPin(user.userId(), request);
     }
 
     @DeleteMapping("/me")

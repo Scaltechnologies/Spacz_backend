@@ -34,14 +34,35 @@ import java.util.List;
 public class StudentContentController {
 
     private final OfferService offerService;
+    private final com.spacz.admin.client.StudyHallServiceClient studyHallClient;
     private final OfferRepository offerRepository;
     private final PlatformUpdateRepository updateRepository;
     private final Clock clock;
 
     @GetMapping("/api/offers")
-    @Operation(summary = "Live offers (public)", description = "Active, not archived, now within startAt..endAt; highest priority first")
-    public List<OfferResponse> liveOffers() {
-        return offerService.live();
+    @Operation(summary = "Live offers for the caller (public)",
+            description = "Active, not archived, now within startAt..endAt; highest priority first. Only offers whose "
+                    + "audience includes the caller: everyone, the signed-in student, or (with studyHallId) that hall "
+                    + "or its vendor. Targeted IDs are never returned.")
+    public List<OfferResponse> liveOffers(@org.springframework.security.core.annotation.AuthenticationPrincipal
+                                          com.spacz.admin.security.AuthenticatedUser caller,
+                                          @RequestParam(required = false) Long studyHallId) {
+        Long userId = caller != null && caller.role() == com.spacz.admin.security.Role.USER ? caller.userId() : null;
+        Long vendorId = null;
+        if (studyHallId != null) {
+            try {
+                vendorId = studyHallClient.getStudyHall(studyHallId).vendorId();
+            } catch (RuntimeException e) {
+                studyHallId = null; // unknown hall: show only offers for everyone / this student
+            }
+        }
+        Long hallId = studyHallId;
+        Long hallVendor = vendorId;
+        var now = clock.instant();
+        return offerRepository.findLive(now).stream()
+                .filter(o -> o.targets(userId, hallId, hallVendor))
+                .map(o -> OfferResponse.from(o, now).withoutTargetIds())
+                .toList();
     }
 
     @GetMapping("/api/notifications")

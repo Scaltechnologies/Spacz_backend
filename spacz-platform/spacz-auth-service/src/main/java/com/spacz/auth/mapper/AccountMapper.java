@@ -9,6 +9,7 @@ public class AccountMapper {
 
     public AccountResponse toResponse(UserAccount account) {
         return new AccountResponse(account.getId(), account.getEmail(), account.getPhone(), account.getRole(),
-                account.getStatus(), account.hasPassword(), account.getLastLoginAt(), account.getCreatedAt());
+                account.getStatus(), account.hasPassword(), account.getLastLoginAt(), account.getCreatedAt(),
+                account.hasPin(), account.getOwnerId());
     }
 }

@@ -103,7 +103,7 @@ public class StudyHallController {
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasRole('VENDOR')")
+    @PreAuthorize("hasAnyRole('VENDOR', 'INCHARGE')")
     @Operation(summary = "Update study hall details", security = @SecurityRequirement(name = OpenApiConfig.BEARER))
     public StudyHallDetailResponse update(@AuthenticationPrincipal AuthenticatedUser vendor, @PathVariable Long id,
                                           @Valid @RequestBody UpdateStudyHallRequest request) {
@@ -137,7 +137,7 @@ public class StudyHallController {
     }
 
     @PutMapping("/{id}/operating-hours")
-    @PreAuthorize("hasRole('VENDOR')")
+    @PreAuthorize("hasAnyRole('VENDOR', 'INCHARGE')")
     @Operation(summary = "Replace the weekly schedule (unlisted days are closed)",
             security = @SecurityRequirement(name = OpenApiConfig.BEARER))
     public StudyHallDetailResponse operatingHours(@AuthenticationPrincipal AuthenticatedUser vendor, @PathVariable Long id,
@@ -147,7 +147,7 @@ public class StudyHallController {
 
     @PostMapping("/{id}/images")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasRole('VENDOR')")
+    @PreAuthorize("hasAnyRole('VENDOR', 'INCHARGE')")
     @Operation(summary = "Add an image by URL", security = @SecurityRequirement(name = OpenApiConfig.BEARER))
     public StudyHallDetailResponse addImage(@AuthenticationPrincipal AuthenticatedUser vendor, @PathVariable Long id,
                                             @Valid @RequestBody ImageRequest request) {
@@ -156,7 +156,7 @@ public class StudyHallController {
 
     @PostMapping(value = "/{id}/images/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasRole('VENDOR')")
+    @PreAuthorize("hasAnyRole('VENDOR', 'INCHARGE')")
     @Operation(summary = "Upload a photo (JPEG/PNG, multipart part `file`)",
             description = "Stored by the service and served from GET /api/studyhalls/media/{hallId}/{file}. "
                     + "The first photo becomes the cover unless another is chosen.",
@@ -181,7 +181,7 @@ public class StudyHallController {
     }
 
     @DeleteMapping("/{id}/images/{imageId}")
-    @PreAuthorize("hasRole('VENDOR')")
+    @PreAuthorize("hasAnyRole('VENDOR', 'INCHARGE')")
     @Operation(summary = "Remove an image", security = @SecurityRequirement(name = OpenApiConfig.BEARER))
     public StudyHallDetailResponse removeImage(@AuthenticationPrincipal AuthenticatedUser vendor, @PathVariable Long id,
                                                @PathVariable Long imageId) {
@@ -189,7 +189,7 @@ public class StudyHallController {
     }
 
     @PatchMapping("/{id}/images/{imageId}")
-    @PreAuthorize("hasRole('VENDOR')")
+    @PreAuthorize("hasAnyRole('VENDOR', 'INCHARGE')")
     @Operation(summary = "Make a photo the cover and/or change its caption",
             security = @SecurityRequirement(name = OpenApiConfig.BEARER))
     public StudyHallDetailResponse updateImage(@AuthenticationPrincipal AuthenticatedUser vendor, @PathVariable Long id,
@@ -198,7 +198,7 @@ public class StudyHallController {
     }
 
     @PutMapping("/{id}/images/order")
-    @PreAuthorize("hasRole('VENDOR')")
+    @PreAuthorize("hasAnyRole('VENDOR', 'INCHARGE')")
     @Operation(summary = "Reorder the photos",
             description = "imageIds must list every photo of the hall exactly once (422 INVALID_IMAGE_ORDER otherwise).",
             security = @SecurityRequirement(name = OpenApiConfig.BEARER))
@@ -208,7 +208,7 @@ public class StudyHallController {
     }
 
     @PostMapping("/{id}/amenities")
-    @PreAuthorize("hasRole('VENDOR')")
+    @PreAuthorize("hasAnyRole('VENDOR', 'INCHARGE')")
     @Operation(summary = "Add hall-wide amenities (IDs from GET /api/amenities)",
             security = @SecurityRequirement(name = OpenApiConfig.BEARER))
     public StudyHallDetailResponse addAmenities(@AuthenticationPrincipal AuthenticatedUser vendor, @PathVariable Long id,
@@ -217,7 +217,7 @@ public class StudyHallController {
     }
 
     @DeleteMapping("/{id}/amenities/{amenityId}")
-    @PreAuthorize("hasRole('VENDOR')")
+    @PreAuthorize("hasAnyRole('VENDOR', 'INCHARGE')")
     @Operation(summary = "Remove a hall-wide amenity", security = @SecurityRequirement(name = OpenApiConfig.BEARER))
     public StudyHallDetailResponse removeAmenity(@AuthenticationPrincipal AuthenticatedUser vendor, @PathVariable Long id,
                                                  @PathVariable Long amenityId) {
@@ -225,7 +225,7 @@ public class StudyHallController {
     }
 
     @PostMapping("/{id}/programs")
-    @PreAuthorize("hasRole('VENDOR')")
+    @PreAuthorize("hasAnyRole('VENDOR', 'INCHARGE')")
     @Operation(summary = "Add supported exams/courses (IDs from GET /api/programs)",
             security = @SecurityRequirement(name = OpenApiConfig.BEARER))
     public StudyHallDetailResponse addPrograms(@AuthenticationPrincipal AuthenticatedUser vendor, @PathVariable Long id,
@@ -234,7 +234,7 @@ public class StudyHallController {
     }
 
     @DeleteMapping("/{id}/programs/{programId}")
-    @PreAuthorize("hasRole('VENDOR')")
+    @PreAuthorize("hasAnyRole('VENDOR', 'INCHARGE')")
     @Operation(summary = "Remove a supported exam/course", security = @SecurityRequirement(name = OpenApiConfig.BEARER))
     public StudyHallDetailResponse removeProgram(@AuthenticationPrincipal AuthenticatedUser vendor, @PathVariable Long id,
                                                  @PathVariable Long programId) {

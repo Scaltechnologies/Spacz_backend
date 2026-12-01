@@ -35,8 +35,18 @@ public class BookingPricing {
     private final BookingRepository bookingRepository;
     private final PricingProperties properties;
 
-    public PriceBreakdown price(Long userId, BookingPlan plan, LocalDate startDate, LocalDate endDate,
-                                BigDecimal unitPrice, Instant now) {
+    /** {@code studyHallId} / {@code vendorId}: the hall being booked, for offers targeted at halls or vendors. */
+    public PriceBreakdown price(Long userId, Long studyHallId, Long vendorId, BookingPlan plan, LocalDate startDate,
+                                LocalDate endDate, BigDecimal unitPrice, Instant now) {
+        return price(userId, studyHallId, vendorId, plan, startDate, endDate, unitPrice, now, true);
+    }
+
+    /**
+     * {@code firstBookingOffers = false} for the 2nd..nth seat of a multi-seat booking: a first-booking-only offer
+     * discounts one seat, never every seat booked at once.
+     */
+    public PriceBreakdown price(Long userId, Long studyHallId, Long vendorId, BookingPlan plan, LocalDate startDate,
+                                LocalDate endDate, BigDecimal unitPrice, Instant now, boolean firstBookingOffers) {
         long units = Booking.units(plan, startDate, endDate);
         BigDecimal base = money(unitPrice.multiply(BigDecimal.valueOf(units)));
 
@@ -44,10 +54,13 @@ public class BookingPricing {
         BigDecimal discount = BigDecimal.ZERO;
         Boolean hasPriorBooking = null;
         for (OfferDto offer : liveOffers()) {
-            if (!appliesTo(offer, plan, base, now)) {
+            if (!appliesTo(offer, plan, base, now) || !offer.targets(userId, studyHallId, vendorId)) {
                 continue;
             }
             if (offer.firstBookingOnly()) {
+                if (!firstBookingOffers) {
+                    continue;
+                }
                 if (hasPriorBooking == null) {
                     hasPriorBooking = bookingRepository.existsByUserIdAndStatusIn(userId,
                             List.of(BookingStatus.CONFIRMED, BookingStatus.COMPLETED));

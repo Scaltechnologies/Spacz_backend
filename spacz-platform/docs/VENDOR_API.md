@@ -124,6 +124,36 @@ Each route returns the updated hall.
 | GET | `/api/studyhalls/{id}/bookings` | Vendor | Bookings of one hall, with student contact details. | Query: `status`, `from`, `to`, `page`, `size`, `sort` |
 | GET | `/api/bookings/{id}` | Vendor | One booking at your hall. | |
 
+## Incharges (study hall staff)
+
+An owner (VENDOR) creates incharge logins for its staff. Incharges log in exactly like owners, with `POST /api/auth/pin/login`
+(email or phone + 4-digit PIN); `user.role` is `INCHARGE`. Their token carries `ownerId`, and every request acts on the owner's halls,
+limited to the incharge's assignments (a whole hall, or chosen floors). Incharges can never self-register.
+
+| Method | Path | Access | Purpose | Body |
+|---|---|---|---|---|
+| GET | `/api/vendors/me/incharges` | Vendor | All my incharges (name, contact, assignments, status, dates). | |
+| POST | `/api/vendors/me/incharges` | Vendor | Create an incharge. `409` if the email/phone is taken. | `name*`, `email` and/or `phone`, `pin*` (4 digits), `assignments*`: `[{studyHallId*, floorIds}]` (no `floorIds` = whole hall) |
+| GET | `/api/vendors/me/incharges/{id}` | Vendor | One incharge. | |
+| PUT | `/api/vendors/me/incharges/{id}` | Vendor | Change name, login email/phone, assignments. | `name*`, `email`, `phone`, `assignments*` |
+| PUT | `/api/vendors/me/incharges/{id}/pin` | Vendor | Reset the PIN (signs the incharge out). | `pin*` |
+| PATCH | `/api/vendors/me/incharges/{id}/status` | Vendor | `ACTIVE` or `INACTIVE` (deactivate: signed out at once). | `status*` |
+| DELETE | `/api/vendors/me/incharges/{id}` | Vendor | Revoke access for good (record stays as `REVOKED`; email/phone released). | |
+| GET | `/api/incharge/me` | Incharge | My profile, owner's business name and assignments. | |
+| POST | `/api/studyhalls/{id}/announcements` | Vendor, Incharge | Notify the hall's current students (an incharge reaches only its floors' students). Returns `{recipients}`. | `title*`, `message*` |
+
+What an incharge may do (`403 INCHARGE_SCOPE` outside its assignment):
+
+- Seats, blocks and layouts of its floors (`/seats`, `/blocks`, `/layout/batch`); floors and hall details, hours, photos, amenities and
+  exams only when assigned the whole hall.
+- Students and bookings of its halls / floors (`/enrollments`, `/bookings`, `/api/vendors/me/students`, `/api/vendors/me/bookings`,
+  `/api/vendors/me/studyhalls` — lists are filtered to its assignments).
+- Pay at Hall verify / confirm / pending / history for its halls / floors.
+
+Never: creating, deleting, submitting or hiding halls; the vendor profile and KYC; transactions, earnings, wallet, payout accounts and
+withdrawals; banners; incharge management (all `403`). Deactivation, revocation and assignment changes apply to the incharge's next
+request (`403 INCHARGE_INACTIVE` once deactivated or revoked).
+
 ## Lists for forms
 
 Use these to fill the amenity and exam pickers.
