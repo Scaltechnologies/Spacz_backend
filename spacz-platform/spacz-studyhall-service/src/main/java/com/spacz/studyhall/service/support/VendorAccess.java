@@ -1,5 +1,6 @@
 package com.spacz.studyhall.service.support;
 
+import com.spacz.studyhall.incharge.InchargeGuard;
 import com.spacz.studyhall.entity.StudyHall;
 import com.spacz.studyhall.entity.VendorProfile;
 import com.spacz.studyhall.entity.VendorStatus;
@@ -52,7 +53,8 @@ public class VendorAccess {
     public StudyHall viewableHall(Long studyHallId, AuthenticatedUser caller) {
         StudyHall hall = studyHallRepository.findWithVendor(studyHallId)
                 .orElseThrow(() -> new ResourceNotFoundException("Study hall", studyHallId));
-        boolean privileged = caller != null && (caller.isAdmin() || (caller.isVendor() && hall.isOwnedBy(caller.userId())));
+        boolean privileged = caller != null && (caller.isAdmin() || (caller.isPartner() && hall.isOwnedBy(caller.userId())
+                && InchargeGuard.allowsHall(hall.getId())));
         if (!privileged && !hall.isBookable()) {
             throw new ResourceNotFoundException("Study hall", studyHallId);
         }

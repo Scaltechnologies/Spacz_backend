@@ -131,8 +131,8 @@ public class OtpServiceImpl implements OtpService {
 
     private UserAccount register(String phone, OtpVerifyRequest request) {
         Role role = request.role();
-        if (role == Role.ADMIN) {
-            throw new ForbiddenException("ADMIN accounts cannot be registered");
+        if (role == Role.ADMIN || role == Role.INCHARGE) {
+            throw new ForbiddenException(role + " accounts cannot be registered");
         }
         if (role == Role.USER && (request.firstName() == null || request.firstName().isBlank())) {
             throw new SpaczException(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "firstName is required to register as USER");

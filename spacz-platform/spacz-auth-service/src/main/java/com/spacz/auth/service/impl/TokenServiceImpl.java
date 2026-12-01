@@ -8,6 +8,7 @@ import com.spacz.auth.entity.UserAccount;
 import com.spacz.auth.mapper.AccountMapper;
 import com.spacz.auth.repository.RefreshTokenRepository;
 import com.spacz.auth.security.JwtClaimsConverter;
+import com.spacz.auth.security.Role;
 import com.spacz.auth.service.TokenService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
@@ -61,6 +62,10 @@ public class TokenServiceImpl implements TokenService {
         }
         if (account.getPhone() != null) {
             claims.claim("phone", account.getPhone());
+        }
+        if (account.getRole() == Role.INCHARGE) {
+            // resource services act on the owner's halls; the incharge's own id stays in userId
+            claims.claim(JwtClaimsConverter.CLAIM_OWNER_ID, account.getOwnerId());
         }
         String accessToken = jwtEncoder.encode(JwtEncoderParameters.from(
                 JwsHeader.with(MacAlgorithm.HS256).build(), claims.build())).getTokenValue();

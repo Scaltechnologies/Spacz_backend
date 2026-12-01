@@ -33,7 +33,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/payments/pay-at-hall")
 @RequiredArgsConstructor
-@PreAuthorize("hasRole('VENDOR')")
+@PreAuthorize("hasAnyRole('VENDOR', 'INCHARGE')")
 @Tag(name = "Pay at Hall (vendor)", description = "Verify a student's QR or code, then confirm payment received")
 @SecurityRequirement(name = OpenApiConfig.BEARER)
 @ApiErrorResponses

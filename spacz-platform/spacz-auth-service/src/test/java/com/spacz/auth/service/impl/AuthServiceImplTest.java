@@ -4,6 +4,11 @@ import com.spacz.auth.audit.AuditEvents;
 import com.spacz.auth.client.StudyHallServiceClient;
 import com.spacz.auth.client.UserServiceClient;
 import com.spacz.auth.client.dto.CreateUserProfileRequest;
+import com.spacz.auth.client.dto.CreateVendorProfileRequest;
+import com.spacz.auth.dto.PinLoginRequest;
+import com.spacz.auth.dto.PinRegisterRequest;
+import com.spacz.auth.dto.SetPinRequest;
+import com.spacz.auth.exception.BusinessRuleException;
 import com.spacz.auth.config.AuthProperties;
 import com.spacz.auth.config.OtpProperties;
 import com.spacz.auth.dto.AuthResponse;
@@ -248,6 +253,104 @@ class AuthServiceImplTest {
         authService.deleteOwnAccount(5L);
 
         verify(userServiceClient, never()).eraseProfile(any());
+    }
+
+    @Test
+    void pinRegistrationHashesThePinAndCreatesAStudentProfile() {
+        when(accountRepository.saveAndFlush(any(UserAccount.class))).thenAnswer(inv -> withId(inv.getArgument(0), 21L));
+        when(tokenService.issueTokens(any())).thenReturn(new AuthResponse("a", "r", "Bearer", 900, null));
+
+        authService.registerWithPin(new PinRegisterRequest(Role.USER, "Asha Rao", null, "9876543210", "4821"));
+
+        ArgumentCaptor<UserAccount> saved = ArgumentCaptor.forClass(UserAccount.class);
+        verify(accountRepository).saveAndFlush(saved.capture());
+        UserAccount account = saved.getValue();
+        assertThat(account.getRole()).isEqualTo(Role.USER);
+        assertThat(account.getPhone()).isEqualTo("+919876543210");
+        assertThat(account.hasPassword()).isFalse();
+        assertThat(account.getPinHash()).isNotEqualTo("4821").startsWith("$2");
+        assertThat(passwordEncoder.matches("4821", account.getPinHash())).isTrue();
+        ArgumentCaptor<CreateUserProfileRequest> profile = ArgumentCaptor.forClass(CreateUserProfileRequest.class);
+        verify(userServiceClient).createProfile(profile.capture());
+        assertThat(profile.getValue().firstName()).isEqualTo("Asha");
+        assertThat(profile.getValue().lastName()).isEqualTo("Rao");
+    }
+
+    @Test
+    void pinRegistrationOfAVendorCreatesAVendorProfile() {
+        when(accountRepository.saveAndFlush(any(UserAccount.class))).thenAnswer(inv -> withId(inv.getArgument(0), 22L));
+
+        authService.registerWithPin(new PinRegisterRequest(Role.VENDOR, "Ravi Kumar", "Ravi@Hall.in", null, "1234"));
+
+        ArgumentCaptor<CreateVendorProfileRequest> vendor = ArgumentCaptor.forClass(CreateVendorProfileRequest.class);
+        verify(studyHallServiceClient).createVendorProfile(vendor.capture());
+        assertThat(vendor.getValue().contactName()).isEqualTo("Ravi Kumar");
+        assertThat(vendor.getValue().email()).isEqualTo("ravi@hall.in");
+        verify(userServiceClient, never()).createProfile(any());
+    }
+
+    @Test
+    void pinRegistrationRejectsAdminAndDuplicateIdentifiers() {
+        assertThatThrownBy(() -> authService.registerWithPin(new PinRegisterRequest(Role.ADMIN, "X", "x@y.in", null, "1234")))
+                .isInstanceOf(ForbiddenException.class);
+        when(accountRepository.existsByPhone("+919876543210")).thenReturn(true);
+        assertThatThrownBy(() -> authService.registerWithPin(new PinRegisterRequest(Role.USER, "X", null, "9876543210", "1234")))
+                .isInstanceOf(DuplicateResourceException.class);
+        verify(accountRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void pinLoginWorksWithEmailOrPhoneAndReturnsTheAccount() {
+        UserAccount vendor = withId(UserAccount.create("v@hall.in", "+919000000009", null, Role.VENDOR), 30L);
+        vendor.setStatus(AccountStatus.ACTIVE);
+        vendor.setPinHash(passwordEncoder.encode("2468"));
+        when(accountRepository.findByPhone("+919000000009")).thenReturn(Optional.of(vendor));
+        when(accountRepository.findByEmail("v@hall.in")).thenReturn(Optional.of(vendor));
+        when(tokenService.issueTokens(vendor)).thenReturn(new AuthResponse("a", "r", "Bearer", 900, null));
+
+        assertThat(authService.loginWithPin(new PinLoginRequest("9000000009", "2468")).accessToken()).isEqualTo("a");
+        assertThat(authService.loginWithPin(new PinLoginRequest("V@Hall.in", "2468")).accessToken()).isEqualTo("a");
+    }
+
+    @Test
+    void wrongPinsLockTheAccount() {
+        UserAccount account = withId(UserAccount.create("s@x.in", null, null, Role.USER), 31L);
+        account.setStatus(AccountStatus.ACTIVE);
+        account.setPinHash(passwordEncoder.encode("1357"));
+        when(accountRepository.findByEmail("s@x.in")).thenReturn(Optional.of(account));
+
+        for (int i = 0; i < 3; i++) {
+            assertThatThrownBy(() -> authService.loginWithPin(new PinLoginRequest("s@x.in", "0000")))
+                    .isInstanceOf(InvalidCredentialsException.class);
+        }
+        assertThatThrownBy(() -> authService.loginWithPin(new PinLoginRequest("s@x.in", "1357")))
+                .isInstanceOf(ForbiddenException.class)
+                .extracting("errorCode").isEqualTo("ACCOUNT_LOCKED");
+        verify(tokenService, never()).issueTokens(any());
+    }
+
+    @Test
+    void adminAccountsCannotUsePinLogin() {
+        UserAccount admin = withId(UserAccount.create("admin@spacz.in", null, "x", Role.ADMIN), 1L);
+        admin.setStatus(AccountStatus.ACTIVE);
+        admin.setPinHash(passwordEncoder.encode("1111"));
+        when(accountRepository.findByEmail("admin@spacz.in")).thenReturn(Optional.of(admin));
+
+        assertThatThrownBy(() -> authService.loginWithPin(new PinLoginRequest("admin@spacz.in", "1111")))
+                .isInstanceOf(InvalidCredentialsException.class);
+        verify(tokenService, never()).issueTokens(any());
+    }
+
+    @Test
+    void changingAPinNeedsTheCurrentOne() {
+        UserAccount account = withId(UserAccount.create("s@x.in", null, null, Role.USER), 32L);
+        account.setPinHash(passwordEncoder.encode("1357"));
+        when(accountRepository.findById(32L)).thenReturn(Optional.of(account));
+
+        assertThatThrownBy(() -> authService.setPin(32L, new SetPinRequest("9999", "2468")))
+                .isInstanceOf(BusinessRuleException.class);
+        authService.setPin(32L, new SetPinRequest("1357", "2468"));
+        assertThat(passwordEncoder.matches("2468", account.getPinHash())).isTrue();
     }
 
     private UserAccount account(String email, String password, AccountStatus status) {

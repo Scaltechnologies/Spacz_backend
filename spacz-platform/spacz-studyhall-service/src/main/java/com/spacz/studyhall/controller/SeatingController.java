@@ -79,7 +79,7 @@ public class SeatingController {
     }
 
     @GetMapping("/floors")
-    @PreAuthorize("hasRole('VENDOR')")
+    @PreAuthorize("hasAnyRole('VENDOR', 'INCHARGE')")
     @Operation(summary = "Floors of the hall", security = @SecurityRequirement(name = OpenApiConfig.BEARER))
     public List<FloorResponse> floors(@AuthenticationPrincipal AuthenticatedUser vendor, @PathVariable Long studyHallId) {
         return seatingService.listFloors(vendor.userId(), studyHallId);
@@ -87,7 +87,7 @@ public class SeatingController {
 
     @PostMapping("/floors")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasRole('VENDOR')")
+    @PreAuthorize("hasAnyRole('VENDOR', 'INCHARGE')")
     @Operation(summary = "Add a floor", security = @SecurityRequirement(name = OpenApiConfig.BEARER))
     public FloorResponse createFloor(@AuthenticationPrincipal AuthenticatedUser vendor, @PathVariable Long studyHallId,
                                      @Valid @RequestBody FloorRequest request) {
@@ -95,7 +95,7 @@ public class SeatingController {
     }
 
     @PutMapping("/floors/{floorId}")
-    @PreAuthorize("hasRole('VENDOR')")
+    @PreAuthorize("hasAnyRole('VENDOR', 'INCHARGE')")
     @Operation(summary = "Update a floor", security = @SecurityRequirement(name = OpenApiConfig.BEARER))
     public FloorResponse updateFloor(@AuthenticationPrincipal AuthenticatedUser vendor, @PathVariable Long studyHallId,
                                      @PathVariable Long floorId, @Valid @RequestBody FloorRequest request) {
@@ -104,7 +104,7 @@ public class SeatingController {
 
     @DeleteMapping("/floors/{floorId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @PreAuthorize("hasRole('VENDOR')")
+    @PreAuthorize("hasAnyRole('VENDOR', 'INCHARGE')")
     @Operation(summary = "Delete a floor without blocks", security = @SecurityRequirement(name = OpenApiConfig.BEARER))
     public void deleteFloor(@AuthenticationPrincipal AuthenticatedUser vendor, @PathVariable Long studyHallId,
                             @PathVariable Long floorId) {
@@ -112,7 +112,7 @@ public class SeatingController {
     }
 
     @PostMapping("/layout/batch")
-    @PreAuthorize("hasRole('VENDOR')")
+    @PreAuthorize("hasAnyRole('VENDOR', 'INCHARGE')")
     @Operation(summary = "Save a seating-plan edit atomically",
             description = "Floors, blocks, layouts and seats in one transaction: all operations apply or none do. "
                     + "Errors name the failing step.",
@@ -123,7 +123,7 @@ public class SeatingController {
     }
 
     @PutMapping("/blocks/{blockId}/layout")
-    @PreAuthorize("hasRole('VENDOR')")
+    @PreAuthorize("hasAnyRole('VENDOR', 'INCHARGE')")
     @Operation(summary = "Replace a block's walkways, entrances, tables ... (seat cells are kept)",
             description = "Seats are added, moved and removed with the seat endpoints.",
             security = @SecurityRequirement(name = OpenApiConfig.BEARER))
@@ -135,7 +135,7 @@ public class SeatingController {
 
     @PostMapping("/seats")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasRole('VENDOR')")
+    @PreAuthorize("hasAnyRole('VENDOR', 'INCHARGE')")
     @Operation(summary = "Add a seat in an empty cell of a block", security = @SecurityRequirement(name = OpenApiConfig.BEARER))
     public SeatResponse createSeat(@AuthenticationPrincipal AuthenticatedUser vendor, @PathVariable Long studyHallId,
                                    @Valid @RequestBody CreateSeatRequest request) {
@@ -143,7 +143,7 @@ public class SeatingController {
     }
 
     @PutMapping("/seats/{seatId}")
-    @PreAuthorize("hasRole('VENDOR')")
+    @PreAuthorize("hasAnyRole('VENDOR', 'INCHARGE')")
     @Operation(summary = "Update a seat (number, type, status, price overrides)",
             security = @SecurityRequirement(name = OpenApiConfig.BEARER))
     public SeatResponse updateSeat(@AuthenticationPrincipal AuthenticatedUser vendor, @PathVariable Long studyHallId,
@@ -153,7 +153,7 @@ public class SeatingController {
 
     @DeleteMapping("/seats/{seatId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @PreAuthorize("hasRole('VENDOR')")
+    @PreAuthorize("hasAnyRole('VENDOR', 'INCHARGE')")
     @Operation(summary = "Delete a seat that has never been booked", security = @SecurityRequirement(name = OpenApiConfig.BEARER))
     public void deleteSeat(@AuthenticationPrincipal AuthenticatedUser vendor, @PathVariable Long studyHallId,
                            @PathVariable Long seatId) {
@@ -162,7 +162,7 @@ public class SeatingController {
 
     @PostMapping("/blocks")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasRole('VENDOR')")
+    @PreAuthorize("hasAnyRole('VENDOR', 'INCHARGE')")
     @Operation(summary = "Create a block and generate its seats",
             description = "Example: 5 rows × 10 columns with gaps [{row:1,column:5},{row:2,column:5}] for an aisle.",
             security = @SecurityRequirement(name = OpenApiConfig.BEARER))
@@ -172,14 +172,14 @@ public class SeatingController {
     }
 
     @GetMapping("/blocks")
-    @PreAuthorize("hasRole('VENDOR')")
+    @PreAuthorize("hasAnyRole('VENDOR', 'INCHARGE')")
     @Operation(summary = "All blocks with their seats", security = @SecurityRequirement(name = OpenApiConfig.BEARER))
     public List<BlockResponse> blocks(@AuthenticationPrincipal AuthenticatedUser vendor, @PathVariable Long studyHallId) {
         return seatingService.listBlocks(vendor.userId(), studyHallId);
     }
 
     @PutMapping("/blocks/{blockId}")
-    @PreAuthorize("hasRole('VENDOR')")
+    @PreAuthorize("hasAnyRole('VENDOR', 'INCHARGE')")
     @Operation(summary = "Update a block (name, grid size, prices, amenities)",
             security = @SecurityRequirement(name = OpenApiConfig.BEARER))
     public BlockResponse updateBlock(@AuthenticationPrincipal AuthenticatedUser vendor, @PathVariable Long studyHallId,
@@ -189,7 +189,7 @@ public class SeatingController {
 
     @DeleteMapping("/blocks/{blockId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @PreAuthorize("hasRole('VENDOR')")
+    @PreAuthorize("hasAnyRole('VENDOR', 'INCHARGE')")
     @Operation(summary = "Delete a block that has never been booked", security = @SecurityRequirement(name = OpenApiConfig.BEARER))
     public void deleteBlock(@AuthenticationPrincipal AuthenticatedUser vendor, @PathVariable Long studyHallId,
                             @PathVariable Long blockId) {

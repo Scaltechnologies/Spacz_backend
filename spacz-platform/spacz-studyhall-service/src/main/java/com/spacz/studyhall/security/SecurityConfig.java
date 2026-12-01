@@ -60,7 +60,7 @@ public class SecurityConfig {
                         .requestMatchers(DOCS_AND_HEALTH).permitAll()
                         // Called by Razorpay's servers: authenticated by the HMAC of the raw body, not a JWT.
                         .requestMatchers(HttpMethod.POST, "/api/payments/webhook").permitAll()
-                        .requestMatchers("/api/payments/pay-at-hall", "/api/payments/pay-at-hall/**").hasRole("VENDOR")
+                        .requestMatchers("/api/payments/pay-at-hall", "/api/payments/pay-at-hall/**").hasAnyRole("VENDOR", "INCHARGE")
                         .requestMatchers("/api/payments/**").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/bookings/*/confirm").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/studyhalls", "/api/studyhalls/**",
@@ -69,12 +69,17 @@ public class SecurityConfig {
                         .requestMatchers("/api/programs/**", "/api/amenities/**").hasRole("ADMIN")
                         // Role checks before body validation: a wrong role gets 403, not 400.
                         .requestMatchers(HttpMethod.POST, "/api/studyhalls").hasRole("VENDOR")
-                        .requestMatchers(HttpMethod.PUT, "/api/studyhalls/**").hasRole("VENDOR")
-                        .requestMatchers(HttpMethod.PATCH, "/api/studyhalls/**").hasRole("VENDOR")
-                        .requestMatchers(HttpMethod.DELETE, "/api/studyhalls/**").hasRole("VENDOR")
-                        .requestMatchers(HttpMethod.POST, "/api/studyhalls/**").hasRole("VENDOR")
+                        // hall writes: owner or incharge here; each method's @PreAuthorize and the incharge scope
+                        // checks (InchargeAccessInterceptor / InchargeGuard) decide the rest
+                        .requestMatchers(HttpMethod.PUT, "/api/studyhalls/**").hasAnyRole("VENDOR", "INCHARGE")
+                        .requestMatchers(HttpMethod.PATCH, "/api/studyhalls/**").hasAnyRole("VENDOR", "INCHARGE")
+                        .requestMatchers(HttpMethod.DELETE, "/api/studyhalls/**").hasAnyRole("VENDOR", "INCHARGE")
+                        .requestMatchers(HttpMethod.POST, "/api/studyhalls/**").hasAnyRole("VENDOR", "INCHARGE")
                         .requestMatchers(HttpMethod.POST, "/api/bookings").hasRole("USER")
                         .requestMatchers(LEGACY_PARTNER_API).hasRole("VENDOR")
+                        .requestMatchers(HttpMethod.GET, "/api/vendors/me/studyhalls", "/api/vendors/me/bookings",
+                                "/api/vendors/me/students").hasAnyRole("VENDOR", "INCHARGE")
+                        .requestMatchers("/api/incharge", "/api/incharge/**").hasRole("INCHARGE")
                         .requestMatchers("/api/vendors", "/api/vendors/**").hasRole("VENDOR")
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(oauth -> oauth

@@ -11,6 +11,8 @@ FROM eclipse-temurin:17-jre
 RUN groupadd --system spacz && useradd --system --gid spacz --uid 1001 --no-create-home spacz
 WORKDIR /app
 COPY --from=build /build/target/spacz-admin-service.jar app.jar
+# Uploaded offer / announcement images (a named volume is mounted here).
+RUN mkdir -p /data/admin-media && chown spacz:spacz /data/admin-media
 USER spacz
 EXPOSE 8084
 ENV JAVA_OPTS="-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError"

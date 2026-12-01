@@ -5,6 +5,10 @@ server:
   forward-headers-strategy: framework
 
 spring:
+  servlet:
+    multipart:
+      max-file-size: 2MB
+      max-request-size: 2MB
   application:
     name: spacz-admin-service
   datasource:
@@ -32,6 +36,10 @@ spring:
     timeout-per-shutdown-phase: 20s
 
 spacz:
+  storage:
+    # Offer / announcement images uploaded by admins (served from /api/media/admin/...).
+    media-dir: ${ADMIN_MEDIA_DIR:./data/admin-media}
+    max-image-bytes: 1887436
   security:
     jwt:
       secret: ${JWT_SECRET:dev-only-insecure-jwt-secret-change-me-0123456789}

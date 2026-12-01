@@ -89,7 +89,7 @@ public class VendorController {
     }
 
     @GetMapping("/me/studyhalls")
-    @PreAuthorize("hasRole('VENDOR')")
+    @PreAuthorize("hasAnyRole('VENDOR', 'INCHARGE')")
     @Operation(summary = "My study halls (any status)", security = @SecurityRequirement(name = OpenApiConfig.BEARER))
     public PageResponse<StudyHallSummaryResponse> myHalls(@AuthenticationPrincipal AuthenticatedUser vendor,
                                                           @RequestParam(required = false) StudyHallStatus status,
@@ -98,7 +98,7 @@ public class VendorController {
     }
 
     @GetMapping("/me/students")
-    @PreAuthorize("hasRole('VENDOR')")
+    @PreAuthorize("hasAnyRole('VENDOR', 'INCHARGE')")
     @Operation(summary = "My students (enrollments) across halls",
             description = "`search` matches walk-in names/phones/emails.",
             security = @SecurityRequirement(name = OpenApiConfig.BEARER))
@@ -112,7 +112,7 @@ public class VendorController {
     }
 
     @GetMapping("/me/bookings")
-    @PreAuthorize("hasRole('VENDOR')")
+    @PreAuthorize("hasAnyRole('VENDOR', 'INCHARGE')")
     @Operation(summary = "Bookings across my study halls", security = @SecurityRequirement(name = OpenApiConfig.BEARER))
     public PageResponse<VendorBookingResponse> bookings(
             @AuthenticationPrincipal AuthenticatedUser vendor,

@@ -5,6 +5,9 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -48,9 +51,19 @@ public class UserAccount {
     @Column(name = "password_hash", length = 100)
     private String passwordHash;
 
+    /** BCrypt hash of the 4-digit login PIN (students and vendors); null when no PIN is set. */
+    @Setter
+    @Column(name = "pin_hash", length = 100)
+    private String pinHash;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private Role role;
+
+    /** The owning vendor account of an INCHARGE (null for every other role). */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "owner_account_id", updatable = false)
+    private UserAccount owner;
 
     @Setter
     @Enumerated(EnumType.STRING)
@@ -82,6 +95,27 @@ public class UserAccount {
     @Version
     private Long version;
 
+    /** An incharge (staff) login of a vendor, signing in with a PIN. */
+    public static UserAccount createIncharge(UserAccount owner, String email, String phone, String pinHash) {
+        if (owner == null || owner.getRole() != Role.VENDOR) {
+            throw new IllegalArgumentException("An incharge belongs to a vendor account");
+        }
+        UserAccount account = create(email, phone, null, Role.INCHARGE);
+        account.owner = owner;
+        account.pinHash = pinHash;
+        return account;
+    }
+
+    public Long getOwnerId() {
+        return owner == null ? null : owner.getId();
+    }
+
+    /** Clears a lockout, e.g. when the owner resets the PIN. */
+    public void clearFailedLogins() {
+        this.failedLoginAttempts = 0;
+        this.lockedUntil = null;
+    }
+
     public static UserAccount create(String email, String phone, String passwordHash, Role role) {
         if (email == null && phone == null) {
             throw new IllegalArgumentException("An account needs an email or a phone number");
@@ -97,6 +131,10 @@ public class UserAccount {
 
     public boolean hasPassword() {
         return passwordHash != null;
+    }
+
+    public boolean hasPin() {
+        return pinHash != null;
     }
 
     public boolean isLocked(Instant now) {

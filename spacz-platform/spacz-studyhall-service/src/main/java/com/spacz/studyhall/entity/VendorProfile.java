@@ -95,6 +95,23 @@ public class VendorProfile {
     @Column(name = "legacy_owner_id", unique = true)
     private Long legacyOwnerId;
 
+    /** SPACZ commission for this vendor's halls; null = the platform default (a hall's own value wins). */
+    @Column(name = "commission_percent", precision = 5, scale = 2)
+    private java.math.BigDecimal commissionPercent;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "kyc_status", nullable = false, length = 20)
+    private KycStatus kycStatus = KycStatus.PENDING;
+
+    @Column(name = "kyc_rejection_reason", length = 500)
+    private String kycRejectionReason;
+
+    @Column(name = "kyc_submitted_at")
+    private Instant kycSubmittedAt;
+
+    @Column(name = "kyc_reviewed_at")
+    private Instant kycReviewedAt;
+
     /** Admin kill switch: may students choose Pay at Hall at this vendor's halls? Never vendor-editable. */
     @Setter(AccessLevel.NONE)
     @Column(name = "pay_at_hall_enabled", nullable = false)

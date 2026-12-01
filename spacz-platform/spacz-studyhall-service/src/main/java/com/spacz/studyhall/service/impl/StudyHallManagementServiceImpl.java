@@ -1,5 +1,7 @@
 package com.spacz.studyhall.service.impl;
 
+import com.spacz.studyhall.incharge.InchargeGuard;
+import com.spacz.studyhall.incharge.InchargeScope;
 import com.spacz.studyhall.audit.AuditEvents;
 import com.spacz.studyhall.notify.StudyHallNotifier;
 import com.spacz.studyhall.config.StudyHallProperties;
@@ -97,6 +99,16 @@ public class StudyHallManagementServiceImpl implements StudyHallManagementServic
     public PageResponse<StudyHallSummaryResponse> listMine(Long vendorId, StudyHallStatus status, Pageable pageable) {
         vendorAccess.vendor(vendorId);
         Pageable safe = PageableSupport.restrictSort(pageable, SORTABLE, Sort.by(Sort.Direction.DESC, "createdAt"));
+        InchargeScope scope = InchargeGuard.current();
+        if (scope != null) {
+            // an incharge lists only its assigned halls (any status filter is applied in memory)
+            Page<StudyHall> mine = studyHallRepository.findByVendor_VendorIdAndIdIn(vendorId, scope.hallIds(), safe);
+            if (status != null) {
+                mine = new org.springframework.data.domain.PageImpl<>(
+                        mine.getContent().stream().filter(h -> h.getStatus() == status).toList(), safe, mine.getTotalElements());
+            }
+            return assembler.page(mine, null, null);
+        }
         Page<StudyHall> page = status == null
                 ? studyHallRepository.findByVendor_VendorId(vendorId, safe)
                 : studyHallRepository.findByVendor_VendorIdAndStatus(vendorId, status, safe);

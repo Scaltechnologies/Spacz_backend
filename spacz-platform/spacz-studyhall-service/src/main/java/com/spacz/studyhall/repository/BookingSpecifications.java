@@ -1,5 +1,6 @@
 package com.spacz.studyhall.repository;
 
+import com.spacz.studyhall.incharge.InchargeScope;
 import com.spacz.studyhall.entity.Booking;
 import com.spacz.studyhall.entity.BookingStatus;
 import jakarta.persistence.criteria.JoinType;
@@ -22,6 +23,16 @@ public final class BookingSpecifications {
             }
             return null;
         };
+    }
+
+    /** An incharge's bookings: whole assigned halls, or seats on assigned floors. null (no filter) for everyone else. */
+    public static Specification<Booking> inInchargeScope(InchargeScope scope) {
+        if (scope == null) {
+            return null;
+        }
+        java.util.Set<Long> halls = scope.wholeHalls().isEmpty() ? java.util.Set.of(-1L) : scope.wholeHalls();
+        java.util.Set<Long> seats = scope.floorSeatIds().isEmpty() ? java.util.Set.of(-1L) : scope.floorSeatIds();
+        return (root, query, cb) -> cb.or(root.get("studyHall").get("id").in(halls), root.get("seat").get("id").in(seats));
     }
 
     public static Specification<Booking> forHall(Long studyHallId) {

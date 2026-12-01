@@ -1,5 +1,7 @@
 package com.spacz.studyhall.payment.service.impl;
 
+import com.spacz.studyhall.incharge.InchargeGuard;
+import com.spacz.studyhall.incharge.InchargeScope;
 import com.spacz.studyhall.config.BookingProperties;
 import com.spacz.studyhall.dto.PageResponse;
 import com.spacz.studyhall.entity.Booking;
@@ -55,6 +57,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -93,6 +96,14 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class PaymentServiceImpl implements PaymentService {
+
+    /**
+     * Refunds are TEMPORARILY DISABLED until the refund integration is ready (spacz.payment.refund.enabled,
+     * default false). While off, no refund is sent to the gateway: payments that need one stay REFUND_PENDING
+     * and are refunded by the refund job as soon as the flag is turned on.
+     */
+    @Value("${spacz.payment.refund.enabled:false}")
+    private boolean refundsEnabled;
 
     static final String QR_PREFIX = "SPACZ-PAY-HALL:";
     private static final List<PaymentStatus> PAY_AT_HALL_OPEN =
@@ -141,7 +152,9 @@ public class PaymentServiceImpl implements PaymentService {
             }
         }
 
-        Booking booking = bookingRepository.findDetailed(request.bookingId())
+        // A multi-seat booking is paid as one: any seat's ID resolves to the group's primary booking.
+        Long payableId = bookingService.paymentBookingId(request.bookingId());
+        Booking booking = bookingRepository.findDetailed(payableId)
                 .filter(b -> b.getUserId().equals(userId))
                 .orElseThrow(() -> new ResourceNotFoundException("Booking", request.bookingId()));
         Instant now = clock.instant();
@@ -165,7 +178,7 @@ public class PaymentServiceImpl implements PaymentService {
         PaymentMethod method = request.paymentMethod() != null ? request.paymentMethod() : PaymentMethod.ONLINE;
         requireMethodAllowed(method);
 
-        BigDecimal amount = booking.getTotalPrice(); // server-priced at booking creation; never from the client
+        BigDecimal amount = payableAmount(booking); // server-priced at booking creation; never from the client
         if (amount == null || amount.signum() <= 0) {
             throw new PaymentException(PaymentErrorCode.BOOKING_NOT_PAYABLE, "This booking has no payable amount");
         }
@@ -176,16 +189,47 @@ public class PaymentServiceImpl implements PaymentService {
 
         paymentGateway.getPublicKeyId(); // fail fast (503) if the gateway isn't configured
 
-        Instant expiresAt = now.plus(properties.sessionTtl());
+        Instant expiresAt = withinHold(booking, now.plus(properties.sessionTtl()));
         Payment payment = paymentRepository.saveAndFlush(newPayment(userId, booking, amount, PaymentMethod.ONLINE,
                 PaymentStatus.CREATED, expiresAt, key));
-        bookingService.extendHoldForPayment(booking.getId(), expiresAt.plus(properties.holdGrace()));
 
         PaymentAttempt attempt = openAttempt(payment, 1);
         payment.transitionTo(PaymentStatus.PENDING);
         paymentRepository.save(payment);
         recordAudit(payment.getId(), "USER", userId, "PAYMENT_CREATED", null, payment.getStatus().name(), "ONLINE");
         return toResponse(payment, attempt);
+    }
+
+    /**
+     * Seats are held for exactly the booking hold (spacz.booking.hold-duration, 10 minutes) from the moment checkout
+     * starts. A payment session never extends that hold: it ends when the hold ends at the latest.
+     */
+    private static Instant withinHold(Booking booking, Instant proposed) {
+        Instant hold = booking.getHoldExpiresAt();
+        return hold != null && hold.isBefore(proposed) ? hold : proposed;
+    }
+
+    /** A single booking's price, or the sum over the seats of a group that are still held. */
+    private BigDecimal payableAmount(Booking booking) {
+        if (!booking.isGrouped()) {
+            return booking.getTotalPrice();
+        }
+        Instant now = clock.instant();
+        return bookingRepository.findByGroupReferenceOrderByIdAsc(booking.getGroupReference()).stream()
+                .filter(b -> b.getStatus() == BookingStatus.PENDING && !b.isHoldExpired(now))
+                .map(Booking::getTotalPrice)
+                .filter(java.util.Objects::nonNull)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    private String seatLabel(Booking booking) {
+        if (!booking.isGrouped()) {
+            return "Seat " + booking.getSeat().getSeatNumber();
+        }
+        return "Seats " + bookingRepository.findByGroupReferenceOrderByIdAsc(booking.getGroupReference()).stream()
+                .filter(Booking::isPartOfGroupTotal)
+                .map(b -> b.getSeat().getSeatNumber())
+                .collect(java.util.stream.Collectors.joining(", "));
     }
 
     private void requireMethodAllowed(PaymentMethod method) {
@@ -210,7 +254,7 @@ public class PaymentServiceImpl implements PaymentService {
                 .studyHallId(hall.getId())
                 .seatId(booking.getSeat().getId())
                 .vendorId(hall.getVendor().getVendorId())
-                .description(truncate(hall.getName() + " · Seat " + booking.getSeat().getSeatNumber()
+                .description(truncate(hall.getName() + " · " + seatLabel(booking)
                         + " · " + booking.getStartDate() + "→" + booking.getEndDate(), 255))
                 .finalAmount(amount)
                 .currency("INR")
@@ -235,7 +279,7 @@ public class PaymentServiceImpl implements PaymentService {
         // the end of the booking's first day in the business time zone.
         Instant ttlEnd = now.plus(properties.payAtHall().sessionTtl());
         Instant startDayEnd = booking.getStartDate().plusDays(1).atStartOfDay(bookingProperties.zone()).toInstant();
-        Instant expiresAt = ttlEnd.isBefore(startDayEnd) ? ttlEnd : startDayEnd;
+        Instant expiresAt = withinHold(booking, ttlEnd.isBefore(startDayEnd) ? ttlEnd : startDayEnd);
         if (!expiresAt.isAfter(now)) {
             throw new PaymentException(PaymentErrorCode.BOOKING_NOT_PAYABLE,
                     "This booking starts too soon to pay at the hall. Please pay online.");
@@ -243,7 +287,6 @@ public class PaymentServiceImpl implements PaymentService {
 
         Payment payment = paymentRepository.saveAndFlush(newPayment(userId, booking, amount, PaymentMethod.PAY_AT_HALL,
                 PaymentStatus.PENDING, expiresAt, idempotencyKey));
-        bookingService.extendHoldForPayment(booking.getId(), expiresAt);
 
         String rawQrToken = randomToken();
         String rawCode = randomSixDigitCode();
@@ -308,7 +351,8 @@ public class PaymentServiceImpl implements PaymentService {
     @Override
     @Transactional(readOnly = true)
     public PaymentResponse getLatestForBooking(Long bookingId, Long userId) {
-        Payment payment = paymentRepository.findFirstByBookingIdOrderByCreatedAtDescIdDesc(bookingId)
+        Payment payment = paymentRepository.findFirstByBookingIdOrderByCreatedAtDescIdDesc(
+                        bookingService.paymentBookingId(bookingId))
                 .filter(p -> p.getUserId().equals(userId))
                 .orElseThrow(() -> new PaymentException(PaymentErrorCode.PAYMENT_NOT_FOUND,
                         "No payment found for booking " + bookingId));
@@ -456,7 +500,8 @@ public class PaymentServiceImpl implements PaymentService {
     @Override
     @Transactional
     public PaymentResponse cancelOpenPaymentForBooking(Long bookingId, Long userId) {
-        Payment open = paymentRepository.findFirstByBookingIdAndStatusIn(bookingId, PaymentStatus.OPEN)
+        Payment open = paymentRepository.findFirstByBookingIdAndStatusIn(bookingService.paymentBookingId(bookingId),
+                        PaymentStatus.OPEN)
                 .filter(p -> p.getUserId().equals(userId))
                 .orElse(null);
         return open == null ? null : cancelPayment(open.getId(), userId);
@@ -544,10 +589,9 @@ public class PaymentServiceImpl implements PaymentService {
         paymentGateway.getPublicKeyId();
 
         int nextAttemptNumber = paymentAttemptRepository.countByPaymentId(paymentId) + 1;
-        Instant expiresAt = now.plus(properties.sessionTtl());
+        Instant expiresAt = withinHold(booking, now.plus(properties.sessionTtl()));
         payment.setFailureReason(null);
         payment.setExpiresAt(expiresAt);
-        bookingService.extendHoldForPayment(booking.getId(), expiresAt.plus(properties.holdGrace()));
         String prev = payment.getStatus().name();
         PaymentAttempt attempt = openAttempt(payment, nextAttemptNumber);
         payment.transitionTo(PaymentStatus.PENDING);
@@ -771,12 +815,17 @@ public class PaymentServiceImpl implements PaymentService {
     @Override
     @Transactional(readOnly = true)
     public List<Long> findRefundPendingIds() {
+        if (!refundsEnabled) return List.of();
         return paymentRepository.findIdsByStatus(PaymentStatus.REFUND_PENDING);
     }
 
     @Override
     @Transactional
     public void processRefund(Long paymentId) {
+        if (!refundsEnabled) {
+            log.info("Refunds are temporarily disabled; payment {} stays REFUND_PENDING", paymentId);
+            return;
+        }
         Payment payment = paymentRepository.findById(paymentId).orElse(null);
         if (payment == null) return;
         payment = lockPayment(paymentId);
@@ -829,6 +878,10 @@ public class PaymentServiceImpl implements PaymentService {
                     payment.getStatus().name(), "wrong vendor");
             throw new PaymentException(PaymentErrorCode.WRONG_VENDOR, "This order does not belong to your study hall");
         }
+        if (!InchargeGuard.allowsSeat(payment.getStudyHallId(), payment.getSeatId())) {
+            // an incharge only collects at its assigned halls / floors
+            throw new PaymentException(PaymentErrorCode.WRONG_VENDOR, "This order is for a hall or floor you are not assigned to");
+        }
         Instant now = clock.instant();
         if (verification.getLockedUntil() != null && verification.getLockedUntil().isAfter(now)) {
             throw new PaymentException(PaymentErrorCode.TOO_MANY_ATTEMPTS,
@@ -880,6 +933,10 @@ public class PaymentServiceImpl implements PaymentService {
                     payment.getStatus().name(), "wrong vendor");
             throw new PaymentException(PaymentErrorCode.WRONG_VENDOR, "This order does not belong to your study hall");
         }
+        if (!InchargeGuard.allowsSeat(payment.getStudyHallId(), payment.getSeatId())) {
+            // an incharge only collects at its assigned halls / floors
+            throw new PaymentException(PaymentErrorCode.WRONG_VENDOR, "This order is for a hall or floor you are not assigned to");
+        }
         if (payment.getStatus() == PaymentStatus.SUCCESS) {
             throw new PaymentException(PaymentErrorCode.PAYMENT_ALREADY_SUCCESSFUL, "This payment has already been confirmed");
         }
@@ -910,6 +967,10 @@ public class PaymentServiceImpl implements PaymentService {
         PayAtHallVerification verification = lockVerification(paymentId);
         if (!payment.getVendorId().equals(vendorId)) {
             throw new PaymentException(PaymentErrorCode.WRONG_VENDOR, "This order does not belong to your study hall");
+        }
+        if (!InchargeGuard.allowsSeat(payment.getStudyHallId(), payment.getSeatId())) {
+            // an incharge only collects at its assigned halls / floors
+            throw new PaymentException(PaymentErrorCode.WRONG_VENDOR, "This order is for a hall or floor you are not assigned to");
         }
         // Idempotent: two taps, a network retry, or two vendor devices racing on the same confirmation
         // all resolve to this same already-SUCCESS row, with zero additional effect.
@@ -960,7 +1021,9 @@ public class PaymentServiceImpl implements PaymentService {
     @Transactional(readOnly = true)
     public List<VendorPayAtHallResponse> getVendorPending(Long vendorId) {
         List<Payment> payments = paymentRepository.findByVendorIdAndPaymentMethodAndStatusInOrderByCreatedAtAsc(
-                vendorId, PaymentMethod.PAY_AT_HALL, PAY_AT_HALL_OPEN);
+                vendorId, PaymentMethod.PAY_AT_HALL, PAY_AT_HALL_OPEN).stream()
+                .filter(p -> InchargeGuard.allowsSeat(p.getStudyHallId(), p.getSeatId()))
+                .toList();
         Map<Long, Booking> bookings = bookingsById(payments);
         return payments.stream()
                 .map(p -> toVendorResponse(p, payAtHallVerificationRepository.findByPaymentId(p.getId()).orElse(null),
@@ -971,8 +1034,12 @@ public class PaymentServiceImpl implements PaymentService {
     @Override
     @Transactional(readOnly = true)
     public PageResponse<VendorPayAtHallResponse> getVendorHistory(Long vendorId, Pageable pageable) {
-        var page = paymentRepository.findByVendorIdAndPaymentMethodOrderByCreatedAtDesc(vendorId,
-                PaymentMethod.PAY_AT_HALL, pageable);
+        InchargeScope scope = InchargeGuard.current();
+        var page = scope == null
+                ? paymentRepository.findByVendorIdAndPaymentMethodOrderByCreatedAtDesc(vendorId, PaymentMethod.PAY_AT_HALL, pageable)
+                : paymentRepository.findInchargeScoped(vendorId, PaymentMethod.PAY_AT_HALL,
+                        scope.wholeHalls().isEmpty() ? java.util.Set.of(-1L) : scope.wholeHalls(),
+                        scope.floorSeatIds().isEmpty() ? java.util.Set.of(-1L) : scope.floorSeatIds(), pageable);
         Map<Long, Booking> bookings = bookingsById(page.getContent());
         return PageResponse.from(page, p -> toVendorResponse(p,
                 payAtHallVerificationRepository.findByPaymentId(p.getId()).orElse(null), bookings.get(p.getBookingId())));
@@ -1060,7 +1127,7 @@ public class PaymentServiceImpl implements PaymentService {
     @Override
     @Transactional(readOnly = true)
     public List<PaymentView> paymentsForBooking(Long bookingId) {
-        return paymentRepository.findByBookingIdOrderByCreatedAtDescIdDesc(bookingId).stream()
+        return paymentRepository.findByBookingIdOrderByCreatedAtDescIdDesc(bookingService.paymentBookingId(bookingId)).stream()
                 .map(p -> new PaymentView(p.getId(), p.getBookingId(), p.getBookingReference(), p.getUserId(),
                         p.getVendorId(), p.getPaymentMethod(), p.getStatus(), p.getFinalAmount(), p.getCurrency(),
                         p.getFailureReason(), p.getExpiresAt(), p.getGatewayRefundId(), p.getRefundedAt(),

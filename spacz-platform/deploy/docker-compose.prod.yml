@@ -74,6 +74,7 @@ services:
       DB_PASSWORD: ${STUDYHALL_DB_PASSWORD}
       NOTIFICATION_SERVICE_URL: http://notification-service:8085
       USER_SERVICE_URL: http://user-service:8082
+      AUTH_SERVICE_URL: http://auth-service:8081
       ADMIN_SERVICE_URL: http://admin-service:8084
       STUDYHALL_APPROVAL_REQUIRED: ${STUDYHALL_APPROVAL_REQUIRED:-true}
       BOOKING_AUTO_CONFIRM: ${BOOKING_AUTO_CONFIRM:-false}
@@ -81,9 +82,11 @@ services:
       RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
       RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
       RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
-      BOOKING_HOLD_DURATION: ${BOOKING_HOLD_DURATION:-15m}
+      BOOKING_HOLD_DURATION: ${BOOKING_HOLD_DURATION:-10m}
       BUSINESS_TIME_ZONE: ${BUSINESS_TIME_ZONE:-Asia/Kolkata}
       HALL_IMAGES_DIR: /data/hall-images
+      # Refunds are temporarily disabled until the refund integration is ready (see application.yml).
+      PAYMENT_REFUNDS_ENABLED: ${PAYMENT_REFUNDS_ENABLED:-false}
     volumes:
       # Vendor-uploaded hall photos; must survive redeploys and rollbacks.
       - hallimages:/data/hall-images
@@ -133,6 +136,9 @@ services:
       AUTH_SERVICE_URL: http://auth-service:8081
       USER_SERVICE_URL: http://user-service:8082
       STUDYHALL_SERVICE_URL: http://studyhall-service:8083
+      ADMIN_MEDIA_DIR: /data/admin-media
+    volumes:
+      - adminmedia:/data/admin-media
     depends_on:
       postgres:
         condition: service_healthy
@@ -191,3 +197,4 @@ volumes:
   pgdata:
   userdocs:
   hallimages:
+  adminmedia:

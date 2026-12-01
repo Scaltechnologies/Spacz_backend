@@ -31,6 +31,29 @@ public class Offer {
 
     public enum DiscountType { PERCENTAGE, FLAT }
 
+    /** Who the offer is for: everyone, bookings at some halls, some students, or the halls of some vendors. */
+    public enum TargetType { ALL_USERS, STUDY_HALLS, USERS, VENDORS }
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "target_type", nullable = false, length = 20)
+    private TargetType targetType = TargetType.ALL_USERS;
+
+    /** Study hall, user or vendor IDs (by targetType); empty for ALL_USERS. */
+    @jakarta.persistence.ElementCollection(fetch = jakarta.persistence.FetchType.EAGER)
+    @jakarta.persistence.CollectionTable(name = "offer_targets", joinColumns = @jakarta.persistence.JoinColumn(name = "offer_id"))
+    @Column(name = "target_id", nullable = false)
+    private java.util.Set<Long> targetIds = new java.util.LinkedHashSet<>();
+
+    /** For a booking / listing by this student at this hall (of this vendor); nulls = unknown. */
+    public boolean targets(Long userId, Long studyHallId, Long vendorId) {
+        return switch (targetType) {
+            case ALL_USERS -> true;
+            case STUDY_HALLS -> studyHallId != null && targetIds.contains(studyHallId);
+            case VENDORS -> vendorId != null && targetIds.contains(vendorId);
+            case USERS -> userId != null && targetIds.contains(userId);
+        };
+    }
+
     /** Booking plan the offer applies to. */
     public enum ApplicablePlan { ANY, DAILY, MONTHLY }
 

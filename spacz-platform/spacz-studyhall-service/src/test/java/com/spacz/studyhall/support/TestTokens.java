@@ -33,6 +33,24 @@ public final class TestTokens {
         return "Bearer " + token(userId, role);
     }
 
+    /** An INCHARGE token: its own account id plus the owner's id (as auth-service issues it). */
+    public static String inchargeBearer(long inchargeAccountId, long ownerId) {
+        NimbusJwtEncoder encoder = new NimbusJwtEncoder(new ImmutableSecret<SecurityContext>(
+                new SecretKeySpec(SECRET.getBytes(StandardCharsets.UTF_8), "HmacSHA256")));
+        Instant now = Instant.now();
+        JwtClaimsSet claims = JwtClaimsSet.builder()
+                .issuer(ISSUER)
+                .subject(String.valueOf(inchargeAccountId))
+                .issuedAt(now.minusSeconds(1))
+                .expiresAt(now.plus(Duration.ofMinutes(15)))
+                .claim("userId", inchargeAccountId)
+                .claim("role", "INCHARGE")
+                .claim("ownerId", ownerId)
+                .build();
+        return "Bearer " + encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims))
+                .getTokenValue();
+    }
+
     public static String token(long userId, String role, String secret, String issuer, Duration ttl) {
         NimbusJwtEncoder encoder = new NimbusJwtEncoder(new ImmutableSecret<SecurityContext>(
                 new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256")));

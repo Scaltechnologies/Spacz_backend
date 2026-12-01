@@ -92,6 +92,10 @@ public class StudyHall {
     @Column(name = "price_per_month", precision = 10, scale = 2)
     private BigDecimal pricePerMonth;
 
+    /** SPACZ commission for this hall; null = the vendor's commission, else the platform default. */
+    @Column(name = "commission_percent", precision = 5, scale = 2)
+    private BigDecimal commissionPercent;
+
     @Column(length = 4000)
     private String rules;
 

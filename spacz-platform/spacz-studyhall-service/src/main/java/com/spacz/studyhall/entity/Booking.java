@@ -114,6 +114,10 @@ public class Booking {
     @Column(name = "legacy_booking_id", unique = true, updatable = false)
     private Long legacyBookingId;
 
+    /** Set when several seats were booked together (one payment for all); null for a single-seat booking. */
+    @Column(name = "group_reference", length = 20, updatable = false)
+    private String groupReference;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -199,6 +203,22 @@ public class Booking {
         status = BookingStatus.CONFIRMED;
         confirmedAt = now;
         holdExpiresAt = null;
+    }
+
+    /** Links this booking to the other seats booked in the same checkout (set once, at creation). */
+    public void joinGroup(String reference) {
+        if (this.groupReference == null && this.id == null) {
+            this.groupReference = reference;
+        }
+    }
+
+    public boolean isGrouped() {
+        return groupReference != null;
+    }
+
+    /** Counts towards what one payment for the group charges: seats still held, confirmed or completed. */
+    public boolean isPartOfGroupTotal() {
+        return status == BookingStatus.PENDING || status == BookingStatus.CONFIRMED || status == BookingStatus.COMPLETED;
     }
 
     /** Keeps the seat held while a payment session is open. Never shortens a hold. */

@@ -58,4 +58,13 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
 
     Page<Payment> findByVendorIdAndPaymentMethodOrderByCreatedAtDesc(
             Long vendorId, PaymentMethod paymentMethod, Pageable pageable);
+
+    /** Pay-at-Hall orders an incharge may see: whole assigned halls, or seats on assigned floors. */
+    @org.springframework.data.jpa.repository.Query("select p from Payment p where p.vendorId = :vendorId and p.paymentMethod = :method"
+            + " and (p.studyHallId in :halls or p.seatId in :seats) order by p.createdAt desc")
+    org.springframework.data.domain.Page<Payment> findInchargeScoped(@org.springframework.data.repository.query.Param("vendorId") Long vendorId,
+            @org.springframework.data.repository.query.Param("method") com.spacz.studyhall.payment.enums.PaymentMethod method,
+            @org.springframework.data.repository.query.Param("halls") java.util.Collection<Long> halls,
+            @org.springframework.data.repository.query.Param("seats") java.util.Collection<Long> seats,
+            org.springframework.data.domain.Pageable pageable);
 }

@@ -14,6 +14,7 @@ public class JwtClaimsConverter implements Converter<Jwt, AbstractAuthentication
     public static final String CLAIM_USER_ID = "userId";
     public static final String CLAIM_ROLE = "role";
     public static final String CLAIM_EMAIL = "email";
+    public static final String CLAIM_OWNER_ID = "ownerId";
 
     @Override
     public AbstractAuthenticationToken convert(Jwt jwt) {
@@ -21,7 +22,15 @@ public class JwtClaimsConverter implements Converter<Jwt, AbstractAuthentication
             Object rawUserId = jwt.getClaims().get(CLAIM_USER_ID);
             Long userId = rawUserId instanceof Number number ? number.longValue() : Long.valueOf(jwt.getSubject());
             Role role = Role.valueOf(jwt.getClaimAsString(CLAIM_ROLE));
-            AuthenticatedUser principal = new AuthenticatedUser(userId, jwt.getClaimAsString(CLAIM_EMAIL), role);
+            AuthenticatedUser principal;
+            if (role == Role.INCHARGE) {
+                // acts as its owner; a token without the owner claim is rejected
+                Object rawOwner = jwt.getClaims().get(CLAIM_OWNER_ID);
+                Long ownerId = rawOwner instanceof Number n ? n.longValue() : Long.valueOf(String.valueOf(rawOwner));
+                principal = new AuthenticatedUser(ownerId, jwt.getClaimAsString(CLAIM_EMAIL), role, userId);
+            } else {
+                principal = new AuthenticatedUser(userId, jwt.getClaimAsString(CLAIM_EMAIL), role);
+            }
             return new AuthenticatedUserToken(principal, jwt.getTokenValue());
         } catch (RuntimeException ex) {
             throw new InvalidBearerTokenException("Access token is missing required claims");

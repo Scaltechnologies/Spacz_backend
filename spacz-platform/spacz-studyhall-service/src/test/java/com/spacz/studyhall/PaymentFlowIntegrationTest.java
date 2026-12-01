@@ -29,6 +29,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -56,7 +57,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * The concurrency guarantees that need PostgreSQL row locks and partial unique indexes are in
  * PaymentRacePostgresTest.
  */
-@SpringBootTest
+// Refunds are disabled by default (temporarily); this test still covers the preserved refund flow.
+@SpringBootTest(properties = "spacz.payment.refund.enabled=true")
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 class PaymentFlowIntegrationTest extends ApiTestSupport {
@@ -125,9 +127,14 @@ class PaymentFlowIntegrationTest extends ApiTestSupport {
                 .isEqualByComparingTo(new BigDecimal(booking.path("totalPrice").asText()));
         long paymentId = payment.path("paymentId").asLong();
         String orderId = payment.path("gatewayOrderId").asText();
-        // The seat hold now covers the checkout session (15m) + grace (5m).
-        assertThat(jdbc.queryForObject("select hold_expires_at > now() + interval '19' minute from bookings where id = ?",
+        // The seat hold stays exactly 10 minutes from booking: opening a payment never extends it, and the
+        // checkout session ends with the hold at the latest.
+        assertThat(jdbc.queryForObject(
+                "select hold_expires_at <= created_at + interval '10' minute and hold_expires_at > now() from bookings where id = ?",
                 Boolean.class, bookingId)).isTrue();
+        assertThat(jdbc.queryForObject(
+                "select p.expires_at <= b.hold_expires_at from payments p join bookings b on b.id = p.booking_id where p.id = ?",
+                Boolean.class, payment.path("paymentId").asLong())).isTrue();
 
         when(gateway.fetchOrderStatus(orderId)).thenReturn(captured(orderId, "pay_ok1", payment.path("amount").asText()));
         verifyPayment(student, paymentId, orderId, "pay_ok1", "good-signature")
@@ -726,6 +733,78 @@ class PaymentFlowIntegrationTest extends ApiTestSupport {
                 .andExpect(jsonPath("$.collectedByMethod.ONLINE").value(org.hamcrest.Matchers.greaterThan(0.0)));
         internal(get("/internal/transactions").param("from", "2026-02-02").param("to", "2026-02-01"), null)
                 .andExpect(status().isUnprocessableEntity());
+    }
+
+    // ── Multi-seat bookings ─────────────────────────────────────────────────
+
+    @Test
+    void groupBookingHoldsEverySeatForTenMinutesAndOnePaymentConfirmsAll() throws Exception {
+        long student = IDS.incrementAndGet();
+        String body = groupBody(List.of(seatId, secondSeatId), 40);
+        JsonNode quote = json(send(post("/api/bookings/group/quote"), TestTokens.bearer(student, "USER"), body)
+                .andExpect(status().isOk()));
+        assertThat(quote.path("seats").size()).isEqualTo(2);
+
+        JsonNode primary = json(send(post("/api/bookings/group"), TestTokens.bearer(student, "USER"), body)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("PENDING"))
+                .andExpect(jsonPath("$.group.seats.length()").value(2)));
+        String group = primary.path("groupReference").asText();
+        assertThat(group).startsWith("GRP-");
+        assertThat(new BigDecimal(primary.path("group").path("totalPrice").asText()))
+                .isEqualByComparingTo(new BigDecimal(quote.path("totalPrice").asText()));
+        assertThat(count("select count(*) from bookings where group_reference = ? and status = 'PENDING'"
+                + " and hold_expires_at <= created_at + interval '10' minute", group)).isEqualTo(2);
+
+        // Paying with the second seat's booking ID pays the whole group via the primary booking.
+        long secondBooking = primary.path("group").path("seats").get(1).path("bookingId").asLong();
+        JsonNode payment = json(createPayment(student, secondBooking, null, "key-" + UUID.randomUUID())
+                .andExpect(status().isCreated()));
+        assertThat(payment.path("bookingId").asLong()).isEqualTo(primary.path("id").asLong());
+        assertThat(new BigDecimal(payment.path("amount").asText()))
+                .isEqualByComparingTo(new BigDecimal(quote.path("totalPrice").asText()));
+
+        String orderId = payment.path("gatewayOrderId").asText();
+        when(gateway.fetchOrderStatus(orderId)).thenReturn(captured(orderId, "pay_grp", payment.path("amount").asText()));
+        verifyPayment(student, payment.path("paymentId").asLong(), orderId, "pay_grp", "good-signature")
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("SUCCESS"));
+        assertThat(count("select count(*) from bookings where group_reference = ? and status = 'CONFIRMED'", group))
+                .isEqualTo(2);
+        assertThat(count("select count(*) from vendor_wallet_entries where payment_id = ?", payment.path("paymentId").asLong()))
+                .isEqualTo(1);
+    }
+
+    @Test
+    void groupBookingIsAllOrNothingAndRejectsTakenOrRepeatedSeats() throws Exception {
+        long other = IDS.incrementAndGet();
+        long student = IDS.incrementAndGet();
+        book(other, secondSeatId, 41);
+
+        send(post("/api/bookings/group"), TestTokens.bearer(student, "USER"), groupBody(List.of(seatId, secondSeatId), 41))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error").value("SEAT_UNAVAILABLE"));
+        assertThat(count("select count(*) from bookings where user_id = ?", student)).isZero();
+
+        send(post("/api/bookings/group"), TestTokens.bearer(student, "USER"), groupBody(List.of(seatId, seatId), 42))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void cancellingOneHeldSeatOfAGroupReleasesTheWholeCheckout() throws Exception {
+        long student = IDS.incrementAndGet();
+        JsonNode primary = json(send(post("/api/bookings/group"), TestTokens.bearer(student, "USER"),
+                groupBody(List.of(seatId, secondSeatId), 43)).andExpect(status().isCreated()));
+        long secondBooking = primary.path("group").path("seats").get(1).path("bookingId").asLong();
+        send(post("/api/bookings/{id}/cancel", secondBooking), TestTokens.bearer(student, "USER"), null)
+                .andExpect(status().isOk());
+        assertThat(count("select count(*) from bookings where group_reference = ? and status = 'CANCELLED'",
+                primary.path("groupReference").asText())).isEqualTo(2);
+    }
+
+    private String groupBody(List<Long> seats, int daysAhead) {
+        LocalDate day = LocalDate.now(ZoneId.of("Asia/Kolkata")).plusDays(daysAhead);
+        return "{\"studyHallId\":" + hallId + ",\"seatIds\":" + seats + ",\"startDate\":\"" + day
+                + "\",\"endDate\":\"" + day + "\"}";
     }
 
     // ── helpers ─────────────────────────────────────────────────────────────

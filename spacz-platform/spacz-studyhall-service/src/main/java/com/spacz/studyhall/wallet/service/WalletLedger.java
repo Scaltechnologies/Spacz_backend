@@ -19,6 +19,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.List;
 
 /**
  * Turns money movements of the payment ledger into vendor wallet entries. Called by TransactionLedger inside
@@ -43,6 +44,7 @@ public class WalletLedger {
     private final WalletEntryRepository entries;
     private final BookingRepository bookings;
     private final WalletProperties properties;
+    private final com.spacz.studyhall.service.support.CommissionPolicy commissionPolicy;
     private final Clock clock;
 
     @Transactional(propagation = Propagation.MANDATORY)
@@ -56,9 +58,18 @@ public class WalletLedger {
             log.error("Wallet: booking {} of payment {} not found; no wallet entry", payment.getBookingId(), payment.getId());
             return;
         }
-        BigDecimal seatRevenue = nz(booking.getBaseAmount()).subtract(nz(booking.getDiscountAmount()));
-        BigDecimal commission = seatRevenue.multiply(properties.commissionPercent())
-                .divide(HUNDRED, 2, RoundingMode.HALF_UP);
+        // A multi-seat payment confirmed every seat of its group: the vendor earns for all of them.
+        List<Booking> paid = booking.isGrouped()
+                ? bookings.findByGroupReferenceOrderByIdAsc(booking.getGroupReference()).stream()
+                        .filter(b -> b.getStatus() == com.spacz.studyhall.entity.BookingStatus.CONFIRMED
+                                || b.getStatus() == com.spacz.studyhall.entity.BookingStatus.COMPLETED)
+                        .toList()
+                : List.of(booking);
+        BigDecimal seatRevenue = paid.stream()
+                .map(b -> nz(b.getBaseAmount()).subtract(nz(b.getDiscountAmount())))
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        // The hall's / vendor's configured commission, else the platform default.
+        BigDecimal commission = commissionPolicy.commission(seatRevenue, booking.getStudyHall());
         Instant now = clock.instant();
 
         if (payment.getPaymentMethod() == PaymentMethod.ONLINE) {
@@ -69,7 +80,8 @@ public class WalletLedger {
                                 + (commission.signum() > 0 ? " (after Rs." + commission + " commission)" : ""));
             }
         } else {
-            BigDecimal due = nz(booking.getPlatformCharges()).add(nz(booking.getTaxAmount())).add(commission);
+            BigDecimal due = paid.stream().map(b -> nz(b.getPlatformCharges()).add(nz(b.getTaxAmount())))
+                    .reduce(BigDecimal.ZERO, BigDecimal::add).add(commission);
             if (due.signum() > 0) {
                 add(payment, WalletEntryType.PAY_AT_HALL_FEE, due.negate(), now,
                         "Platform charges, tax and commission collected at the hall for booking "

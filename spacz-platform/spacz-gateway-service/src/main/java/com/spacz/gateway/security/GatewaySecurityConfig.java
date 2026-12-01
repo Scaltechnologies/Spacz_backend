@@ -62,33 +62,44 @@ public class GatewaySecurityConfig {
                         .pathMatchers(HttpMethod.POST, "/api/payments/webhook").permitAll()
                         .pathMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/register/user",
                                 "/api/auth/register/vendor", "/api/auth/login", "/api/auth/refresh", "/api/auth/logout",
-                                "/api/auth/otp/request", "/api/auth/otp/verify").permitAll()
+                                "/api/auth/otp/request", "/api/auth/otp/verify",
+                                "/api/auth/pin/register", "/api/auth/pin/login").permitAll()
+                        // Incharges (owner's staff) reach the owner's operational routes; studyhall-service limits them
+                        // further to their assigned halls / floors. Everything else under /api/vendors stays owner-only
+                        // (profile, KYC, transactions, wallet, withdrawals, incharge management).
+                        .pathMatchers("/api/incharge", "/api/incharge/**").hasRole("INCHARGE")
+                        .pathMatchers(HttpMethod.GET, "/api/vendors/me/studyhalls", "/api/vendors/me/bookings",
+                                "/api/vendors/me/students").hasAnyRole("VENDOR", "INCHARGE")
                         // Role-restricted GETs that the public GET patterns below would otherwise match.
-                        .pathMatchers(HttpMethod.GET, "/api/vendors/me", "/api/vendors/me/**",
-                                "/api/studyhalls/*/blocks", "/api/studyhalls/*/blocks/**",
+                        .pathMatchers(HttpMethod.GET, "/api/vendors/me", "/api/vendors/me/**").hasRole("VENDOR")
+                        .pathMatchers(HttpMethod.GET, "/api/studyhalls/*/blocks", "/api/studyhalls/*/blocks/**",
                                 "/api/studyhalls/*/floors", "/api/studyhalls/*/floors/**",
                                 "/api/studyhalls/*/enrollments", "/api/studyhalls/*/enrollments/**",
-                                "/api/studyhalls/*/bookings", "/api/studyhalls/*/bookings/**").hasRole("VENDOR")
+                                "/api/studyhalls/*/bookings", "/api/studyhalls/*/bookings/**").hasAnyRole("VENDOR", "INCHARGE")
                         .pathMatchers(HttpMethod.GET, "/api/programs/all", "/api/amenities/all").hasRole("ADMIN")
                         .pathMatchers(HttpMethod.GET, "/api/studyhalls", "/api/studyhalls/**", "/api/programs",
                                 "/api/programs/**", "/api/amenities", "/api/amenities/**", "/api/vendors/*", "/api/offers",
-                                "/api/notifications/categories").permitAll()
+                                "/api/notifications/categories", "/api/media/admin/**", "/api/banners").permitAll()
+                        .pathMatchers("/api/banners/**").hasRole("VENDOR")
                         .pathMatchers("/api/admin/**", "/api/notifications/admin/**").hasRole("ADMIN")
                         .pathMatchers("/api/programs/**", "/api/amenities/**").hasRole("ADMIN")
                         .pathMatchers("/api/owners/**", "/api/properties/**", "/api/blocks/**", "/api/seats/**",
                                 "/amenities/**", "/images/**").hasRole("VENDOR")
                         .pathMatchers("/api/vendors/**").hasRole("VENDOR")
                         .pathMatchers("/api/users/**").hasAnyRole("USER", "ADMIN")
-                        // Mirrors studyhall-service: hall writes are VENDOR only (public GETs are matched above).
-                        .pathMatchers("/api/studyhalls", "/api/studyhalls/**").hasRole("VENDOR")
+                        // Mirrors studyhall-service: creating a hall is owner-only; hall writes are owner or incharge
+                        // (studyhall-service keeps delete / submit / visibility owner-only and checks assignments).
+                        .pathMatchers(HttpMethod.POST, "/api/studyhalls").hasRole("VENDOR")
+                        .pathMatchers("/api/studyhalls", "/api/studyhalls/**").hasAnyRole("VENDOR", "INCHARGE")
                         // Booking actions are students only; GET /api/bookings/{id} stays open to the
                         // student, the hall's vendor and ADMIN (checked by studyhall-service).
-                        .pathMatchers(HttpMethod.POST, "/api/bookings", "/api/bookings/quote",
+                        .pathMatchers(HttpMethod.POST, "/api/bookings", "/api/bookings/quote", "/api/bookings/group",
+                                "/api/bookings/group/quote",
                                 "/api/bookings/*/cancel").hasRole("USER")
                         // Students never self-confirm: a booking is confirmed by its payment. ADMIN override only.
                         .pathMatchers(HttpMethod.POST, "/api/bookings/*/confirm").hasRole("ADMIN")
                         // Payments: vendors verify/confirm Pay at Hall; students pay; anyone logged in reads the mode.
-                        .pathMatchers("/api/payments/pay-at-hall", "/api/payments/pay-at-hall/**").hasRole("VENDOR")
+                        .pathMatchers("/api/payments/pay-at-hall", "/api/payments/pay-at-hall/**").hasAnyRole("VENDOR", "INCHARGE")
                         .pathMatchers(HttpMethod.GET, "/api/payments/mode").authenticated()
                         .pathMatchers("/api/payments", "/api/payments/**").hasAnyRole("USER", "ADMIN")
                         .pathMatchers(HttpMethod.GET, "/api/bookings/me").hasRole("USER")
@@ -119,7 +130,7 @@ public class GatewaySecurityConfig {
         return decoder;
     }
 
-    /** The SPACZ "role" claim (ADMIN / USER / VENDOR) becomes ROLE_ADMIN / ROLE_USER / ROLE_VENDOR. */
+    /** The SPACZ "role" claim (ADMIN / USER / VENDOR / INCHARGE) becomes ROLE_ADMIN / ROLE_USER / ROLE_VENDOR / ROLE_INCHARGE. */
     private static JwtAuthenticationConverter roleClaimConverter() {
         JwtGrantedAuthoritiesConverter authorities = new JwtGrantedAuthoritiesConverter();
         authorities.setAuthoritiesClaimName("role");

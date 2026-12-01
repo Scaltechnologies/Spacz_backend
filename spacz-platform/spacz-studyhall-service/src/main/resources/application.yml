@@ -55,14 +55,14 @@ spacz:
     # 60 x 60: the largest grid the layout tables (V6) and the Partner app editor allow
     max-layout-cells: 3600
   booking:
-    hold-duration: ${BOOKING_HOLD_DURATION:15m}
+    hold-duration: ${BOOKING_HOLD_DURATION:10m}   # seat hold from the start of checkout; payments never extend it
     auto-confirm: ${BOOKING_AUTO_CONFIRM:false}
     max-days: 90
     max-advance-days: 90
     zone: ${BUSINESS_TIME_ZONE:Asia/Kolkata}
   payment:
-    session-ttl: ${PAYMENT_SESSION_TTL:15m}   # online checkout session; past this the reconciliation sweep resolves/expires it
-    hold-grace: 5m                            # booking hold extends to payment expiresAt + this
+    session-ttl: ${PAYMENT_SESSION_TTL:10m}   # online checkout session (also capped at the seat hold); past this the reconciliation sweep resolves/expires it
+    hold-grace: 0s                            # unused: payments no longer extend the seat hold
     gateway-config:
       cache-ttl-seconds: 60                   # admin-configured credentials cache
     mode-config:
@@ -70,6 +70,9 @@ spacz:
     reconcile:
       interval-ms: 300000
     refund:
+      # TEMPORARILY DISABLED: no refunds are sent to the gateway until the refund integration is ready.
+      # Payments that need a refund wait in REFUND_PENDING and are processed once this is true.
+      enabled: ${PAYMENT_REFUNDS_ENABLED:false}
       interval-ms: 120000
     pay-at-hall:
       session-ttl: ${PAY_AT_HALL_SESSION_TTL:4h}  # also capped at the end of the booking's start day
@@ -84,6 +87,7 @@ spacz:
     max-payout-accounts: 5
   clients:
     user-service-url: ${USER_SERVICE_URL:http://localhost:8082}
+    auth-service-url: ${AUTH_SERVICE_URL:http://localhost:8081}
     admin-service-url: ${ADMIN_SERVICE_URL:http://localhost:8084}
     notification-service-url: ${NOTIFICATION_SERVICE_URL:http://localhost:8085}
     connect-timeout: 2s
