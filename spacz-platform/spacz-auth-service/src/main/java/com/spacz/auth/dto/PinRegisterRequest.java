@@ -18,7 +18,16 @@ public record PinRegisterRequest(
         @Schema(example = "9876543210") @Pattern(regexp = ValidationPatterns.PHONE,
                 message = ValidationPatterns.PHONE_MESSAGE) String phone,
         @Schema(example = "4821") @NotBlank @Pattern(regexp = ValidationPatterns.PIN,
-                message = ValidationPatterns.PIN_MESSAGE) String pin) {
+                message = ValidationPatterns.PIN_MESSAGE) String pin,
+        @Schema(example = "Focus Study Hall", description = "VENDOR only: business name for the partner profile (optional)")
+        @Size(max = 150) String businessName,
+        @Schema(example = "Hyderabad", description = "VENDOR only: city for the partner profile (optional)")
+        @Size(max = 80) String city) {
+
+    /** Without the optional vendor profile fields (callers that predate them). */
+    public PinRegisterRequest(Role accountType, String name, String email, String phone, String pin) {
+        this(accountType, name, email, phone, pin, null, null);
+    }
 
     @AssertTrue(message = "an email or a phone number is required")
     @Schema(hidden = true)
