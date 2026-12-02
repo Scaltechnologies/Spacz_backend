@@ -190,9 +190,9 @@ public class AuthServiceImpl implements AuthService {
             auditEvents.record(account.getId(), role.name(), "USER_REGISTERED", "USER_ACCOUNT", account.getId(),
                     "Student registered with PIN");
         } else {
-            // The business name is added later in the partner app (Business information).
-            studyHallServiceClient.createVendorProfile(new CreateVendorProfileRequest(account.getId(), email, null,
-                    name, phone, null));
+            // Everything the partner entered at sign-up goes into the profile (business name and city are optional).
+            studyHallServiceClient.createVendorProfile(new CreateVendorProfileRequest(account.getId(), email,
+                    trimToNull(request.businessName()), name, phone, trimToNull(request.city())));
             auditEvents.record(account.getId(), role.name(), "VENDOR_REGISTERED", "VENDOR", account.getId(),
                     "Vendor registered with PIN");
         }

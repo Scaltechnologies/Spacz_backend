@@ -88,6 +88,7 @@ public class StudyHallManagementServiceImpl implements StudyHallManagementServic
                 request.alternatePhone());
         DefaultHours.seed(hall, request.openingTime(), request.closingTime());
         StudyHall saved = studyHallRepository.saveAndFlush(hall);
+        profile.fillBlanksFrom(saved);
         auditEvents.record(vendor, "STUDY_HALL_CREATED", "STUDY_HALL", saved.getId(),
                 "Created study hall '" + saved.getName() + "'");
         notifier.hallSaved(saved, true);
@@ -123,6 +124,7 @@ public class StudyHallManagementServiceImpl implements StudyHallManagementServic
                 request.state(), request.pincode(), request.latitude(), request.longitude(), request.contactPhone(),
                 request.contactEmail(), request.pricePerDay(), request.pricePerMonth(), request.rules(),
                 request.alternatePhone());
+        hall.getVendor().fillBlanksFrom(hall);
         auditEvents.record(vendor, "STUDY_HALL_UPDATED", "STUDY_HALL", studyHallId,
                 "Updated study hall '" + hall.getName() + "'");
         notifier.hallSaved(hall, false);

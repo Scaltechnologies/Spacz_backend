@@ -135,6 +135,23 @@ public class VendorProfile {
         return vendor;
     }
 
+    /**
+     * Copies a hall's contact and address details into the profile fields that are still EMPTY (a partner who
+     * signed up with only a name and email/phone entered these in the hall wizard). Never overwrites a value.
+     */
+    public void fillBlanksFrom(StudyHall hall) {
+        if (isBlank(addressLine)) addressLine = blankToNull(hall.getAddressLine());
+        if (isBlank(city)) city = blankToNull(hall.getCity());
+        if (isBlank(state)) state = blankToNull(hall.getState());
+        if (isBlank(pincode)) pincode = blankToNull(hall.getPincode());
+        if (isBlank(phone)) phone = blankToNull(hall.getContactPhone());
+        if (isBlank(email)) email = blankToNull(hall.getContactEmail());
+    }
+
+    private static String blankToNull(String v) {
+        return v == null || v.isBlank() ? null : v.trim();
+    }
+
     public boolean isOperational() {
         return status.isOperational();
     }
