@@ -39,6 +39,11 @@ public class UserProfile {
     @Column(name = "user_id", nullable = false, unique = true, updatable = false)
     private Long userId;
 
+    /** Permanent public ID partners use to find this student (never the phone number). Set once, never changed. */
+    @Setter(AccessLevel.NONE)
+    @Column(name = "spacz_id", length = 12, unique = true)
+    private String spaczId;
+
     @Column(length = 254)
     private String email;
 
@@ -89,6 +94,13 @@ public class UserProfile {
 
     @Version
     private Long version;
+
+    /** Assigns the id-derived SPACZ ID right after the first INSERT; a no-op once set. */
+    public void assignSpaczId(String code) {
+        if (this.spaczId == null) {
+            this.spaczId = code;
+        }
+    }
 
     public static UserProfile create(Long userId, String email, String firstName) {
         UserProfile profile = new UserProfile();

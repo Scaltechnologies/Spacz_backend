@@ -168,6 +168,33 @@ public class StudyHallController {
         return hallImageService.upload(vendor.userId(), id, file, caption, cover);
     }
 
+    @PutMapping(value = "/{id}/branding/{kind}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasAnyRole('VENDOR', 'INCHARGE')")
+    @Operation(summary = "Set or replace the hall's profile picture (logo) or banner (JPEG/PNG, multipart part `file`)",
+            description = "kind = logo | banner. Can be changed at any time; the student app shows the new image at once.",
+            security = @SecurityRequirement(name = OpenApiConfig.BEARER))
+    public StudyHallDetailResponse uploadBranding(@AuthenticationPrincipal AuthenticatedUser vendor, @PathVariable Long id,
+                                                  @PathVariable String kind, @RequestPart("file") MultipartFile file) {
+        return hallImageService.uploadBranding(vendor.userId(), id, brandingKind(kind), file);
+    }
+
+    @DeleteMapping("/{id}/branding/{kind}")
+    @PreAuthorize("hasAnyRole('VENDOR', 'INCHARGE')")
+    @Operation(summary = "Remove the hall's profile picture (logo) or banner",
+            security = @SecurityRequirement(name = OpenApiConfig.BEARER))
+    public StudyHallDetailResponse removeBranding(@AuthenticationPrincipal AuthenticatedUser vendor, @PathVariable Long id,
+                                                  @PathVariable String kind) {
+        return hallImageService.removeBranding(vendor.userId(), id, brandingKind(kind));
+    }
+
+    private static HallImageService.BrandingKind brandingKind(String kind) {
+        return switch (kind.toLowerCase(java.util.Locale.ROOT)) {
+            case "logo" -> HallImageService.BrandingKind.LOGO;
+            case "banner" -> HallImageService.BrandingKind.BANNER;
+            default -> throw new com.spacz.studyhall.exception.ResourceNotFoundException("Branding image", kind);
+        };
+    }
+
     @GetMapping("/media/{hallId}/{file:.+}")
     @Operation(summary = "An uploaded study hall photo (public)")
     public ResponseEntity<InputStreamResource> media(@PathVariable Long hallId, @PathVariable String file) {

@@ -50,6 +50,10 @@ public class SecurityConfig {
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(DOCS_AND_HEALTH).permitAll()
+                        // Profile photos: public, unguessable URLs (only a user's current photo is served).
+                        .requestMatchers(HttpMethod.GET, "/api/users/media/avatars/**").permitAll()
+                        // Partners confirm a tenant by SPACZ ID; the response is deliberately minimal.
+                        .requestMatchers(HttpMethod.GET, "/api/users/lookup").hasAnyRole("VENDOR", "INCHARGE", "ADMIN")
                         .requestMatchers("/api/users/**").hasAnyRole("USER", "ADMIN")
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(oauth -> oauth

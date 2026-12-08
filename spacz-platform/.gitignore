@@ -13,3 +13,6 @@ target/
 .project
 .settings
 .factorypath
+
+# Local document/avatar storage written by user-service runs and tests (personal data; never commit)
+spacz-user-service/data/

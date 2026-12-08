@@ -207,7 +207,7 @@ class BlockDeletionPostgresTest {
         AuthenticatedUser vendor = new AuthenticatedUser(vendorId, "v" + vendorId + "@test.local", Role.VENDOR);
         vendorService.createFromRegistration(new CreateVendorProfileRequest(vendorId, vendor.email(), null, null, null, null));
         vendorService.updateMine(vendor, new VendorProfileRequest("Deletion Hall", "Owner", "+919999999999", null,
-                "Road", "Hyderabad", null, null, null, null, null));
+                "Road", "Hyderabad", null, null, null, null, null, null, null, null));
         vendorService.submit(vendor);
         vendorService.applyAction(vendorId, StatusAction.APPROVE, null);
         long hallId = hallService.create(vendor, new CreateStudyHallRequest("Hall " + vendorId, null, "Road", "Hyderabad",

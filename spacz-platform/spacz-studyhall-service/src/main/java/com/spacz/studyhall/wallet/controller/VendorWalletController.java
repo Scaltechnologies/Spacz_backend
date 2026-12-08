@@ -13,6 +13,7 @@ import com.spacz.studyhall.wallet.dto.WalletResponses.WithdrawalResponse;
 import com.spacz.studyhall.wallet.entity.WalletEntryType;
 import com.spacz.studyhall.wallet.entity.WithdrawalStatus;
 import com.spacz.studyhall.wallet.service.PayoutAccountService;
+import com.spacz.studyhall.wallet.service.EarningsBreakdownService;
 import com.spacz.studyhall.wallet.service.WalletService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -47,6 +48,7 @@ import java.util.List;
 public class VendorWalletController {
 
     private final WalletService walletService;
+    private final com.spacz.studyhall.wallet.service.EarningsBreakdownService earningsBreakdownService;
     private final PayoutAccountService payoutAccountService;
 
     // ── wallet ──
@@ -131,5 +133,18 @@ public class VendorWalletController {
             description = "409 WITHDRAWAL_STATUS_CONFLICT once an admin has started processing it")
     public WithdrawalResponse cancel(@AuthenticationPrincipal AuthenticatedUser vendor, @PathVariable Long id) {
         return walletService.cancel(vendor.userId(), id);
+    }
+
+    @GetMapping("/earnings/breakdown")
+    @PreAuthorize("hasRole('VENDOR')")
+    @Operation(summary = "My money for a period, line by line",
+            description = "Booking amount, platform charges and tax (paid by students), the commission at the configured "
+                    + "rate, payment-gateway charges and other deductions (not applied until approved), net earnings, "
+                    + "and the ledger's wallet credits and payouts. Defaults to this month.")
+    public EarningsBreakdownService.Breakdown earningsBreakdown(
+            @AuthenticationPrincipal AuthenticatedUser vendor,
+            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate from,
+            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate to) {
+        return earningsBreakdownService.breakdown(vendor.userId(), from, to);
     }
 }

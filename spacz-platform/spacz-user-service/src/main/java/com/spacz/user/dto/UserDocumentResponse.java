@@ -11,11 +11,14 @@ import java.time.Instant;
 public record UserDocumentResponse(Long id, UserDocument.Type documentType, String contentType, long sizeBytes,
                                    UserDocument.VerificationStatus verificationStatus, Instant uploadedAt,
                                    Instant updatedAt,
-                                   @Schema(example = "/api/users/me/documents/AADHAAR_FRONT/file") String fileUrl) {
+                                   @Schema(example = "/api/users/me/documents/AADHAAR_FRONT/file") String fileUrl,
+                                   @Schema(description = "Reason for a rejection (or a note on approval)") String reviewNote,
+                                   Instant reviewedAt) {
 
     public static UserDocumentResponse from(UserDocument document) {
         return new UserDocumentResponse(document.getId(), document.getDocumentType(), document.getContentType(),
                 document.getSizeBytes(), document.getVerificationStatus(), document.getUploadedAt(),
-                document.getUpdatedAt(), "/api/users/me/documents/" + document.getDocumentType() + "/file");
+                document.getUpdatedAt(), "/api/users/me/documents/" + document.getDocumentType() + "/file",
+                document.getReviewNote(), document.getReviewedAt());
     }
 }

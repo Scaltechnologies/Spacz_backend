@@ -553,7 +553,7 @@ public class BookingServiceImpl implements BookingService {
         return PageResponse.from(page, booking -> {
             UserSummaryDto s = students.get(booking.getUserId());
             return new VendorBookingResponse(mapper.toResponse(booking), s == null ? null
-                    : new StudentInfo(s.userId(), fullName(s), s.phone(), s.email(), true));
+                    : StudentInfo.of(s, fullName(s)));
         });
     }
 

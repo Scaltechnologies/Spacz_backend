@@ -25,7 +25,7 @@ import java.time.Instant;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class UserDocument {
 
-    public enum Type { AADHAAR_FRONT, AADHAAR_BACK }
+    public enum Type { AADHAAR_FRONT, AADHAAR_BACK, PAN_CARD, DRIVING_LICENCE, PASSPORT, VOTER_ID, COLLEGE_ID }
 
     public enum VerificationStatus { PENDING, VERIFIED, REJECTED }
 
@@ -63,6 +63,17 @@ public class UserDocument {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    /** Why it was rejected (shown to the student), or an optional note on approval. */
+    @Column(name = "review_note", length = 300)
+    private String reviewNote;
+
+    @Column(name = "reviewed_at")
+    private Instant reviewedAt;
+
+    /** Auth account ID of the admin who reviewed it. */
+    @Column(name = "reviewed_by")
+    private Long reviewedBy;
+
     public static UserDocument create(Long userId, Type type) {
         UserDocument document = new UserDocument();
         document.userId = userId;
@@ -78,5 +89,19 @@ public class UserDocument {
         this.originalFilename = originalFilename;
         this.verificationStatus = VerificationStatus.PENDING;
         this.uploadedAt = now;
+        this.reviewNote = null;
+        this.reviewedAt = null;
+        this.reviewedBy = null;
+    }
+
+    /** An admin's decision. A rejection needs a note the student can act on. */
+    public void review(VerificationStatus status, String note, Long reviewerId, Instant now) {
+        if (status == VerificationStatus.REJECTED && (note == null || note.isBlank())) {
+            throw new IllegalArgumentException("A rejection needs a reason");
+        }
+        this.verificationStatus = status;
+        this.reviewNote = note == null || note.isBlank() ? null : note.trim();
+        this.reviewedAt = status == VerificationStatus.PENDING ? null : now;
+        this.reviewedBy = status == VerificationStatus.PENDING ? null : reviewerId;
     }
 }

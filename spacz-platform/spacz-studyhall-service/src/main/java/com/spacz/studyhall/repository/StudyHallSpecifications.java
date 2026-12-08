@@ -4,6 +4,7 @@ import com.spacz.studyhall.entity.Booking;
 import com.spacz.studyhall.entity.BookingStatus;
 import com.spacz.studyhall.entity.Seat;
 import com.spacz.studyhall.entity.SeatStatus;
+import com.spacz.studyhall.entity.Category;
 import com.spacz.studyhall.entity.StudyHall;
 import com.spacz.studyhall.entity.StudyHallStatus;
 import com.spacz.studyhall.entity.VendorStatus;
@@ -88,6 +89,23 @@ public final class StudyHallSpecifications {
             Root<StudyHall> correlated = sub.correlate(root);
             Join<Object, Object> program = correlated.join("programs");
             sub.select(program.get("id")).where(cb.equal(program.get("id"), programId));
+            return cb.exists(sub);
+        };
+    }
+
+    /** Tagged into the given category, and the category is active. */
+    public static Specification<StudyHall> inCategory(Long categoryId) {
+        if (categoryId == null) {
+            return null;
+        }
+        return (root, query, cb) -> {
+            Subquery<Long> sub = query.subquery(Long.class);
+            Root<Category> category = sub.from(Category.class);
+            Join<Category, StudyHall> hall = category.join("halls");
+            sub.select(category.get("id")).where(
+                    cb.equal(category.get("id"), categoryId),
+                    cb.isTrue(category.get("active")),
+                    cb.equal(hall.get("id"), root.get("id")));
             return cb.exists(sub);
         };
     }

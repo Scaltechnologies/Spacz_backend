@@ -13,6 +13,7 @@ public record StudyHallSearchCriteria(
         @Parameter(description = "Free text over name, description, address and city") String search,
         @Parameter(description = "Exact city (case-insensitive)", example = "Hyderabad") String city,
         @Parameter(description = "Exam/course the hall supports (ID from /api/programs)") Long programId,
+        @Parameter(description = "Kind of space the hall is tagged as (ID from /api/categories)") Long categoryId,
         @Parameter(description = "Hall must offer ALL of these amenity IDs (hall or block level)") Set<Long> amenityIds,
         @Parameter(description = "Minimum default price per day") BigDecimal minPrice,
         @Parameter(description = "Maximum default price per day") BigDecimal maxPrice,

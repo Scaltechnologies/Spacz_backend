@@ -63,9 +63,14 @@ public class SecurityConfig {
                         .requestMatchers("/api/payments/pay-at-hall", "/api/payments/pay-at-hall/**").hasAnyRole("VENDOR", "INCHARGE")
                         .requestMatchers("/api/payments/**").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/bookings/*/confirm").hasRole("ADMIN")
+                        // Tenant lists and ID proofs are never public, even though hall pages are.
+                        .requestMatchers(HttpMethod.GET, "/api/studyhalls/*/enrollments", "/api/studyhalls/*/enrollments/**")
+                                .hasAnyRole("VENDOR", "INCHARGE")
                         .requestMatchers(HttpMethod.GET, "/api/studyhalls", "/api/studyhalls/**",
                                 "/api/programs", "/api/programs/**", "/api/amenities", "/api/amenities/**",
                                 "/api/vendors/*").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/categories").permitAll()
+                        .requestMatchers("/api/categories", "/api/categories/**").hasRole("ADMIN")
                         .requestMatchers("/api/programs/**", "/api/amenities/**").hasRole("ADMIN")
                         // Role checks before body validation: a wrong role gets 403, not 400.
                         .requestMatchers(HttpMethod.POST, "/api/studyhalls").hasRole("VENDOR")

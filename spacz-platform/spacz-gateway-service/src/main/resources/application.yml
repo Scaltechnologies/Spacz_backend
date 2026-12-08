@@ -7,6 +7,17 @@ spring:
     name: spacz-gateway-service
   cloud:
     gateway:
+      # Photo URLs are built by the services from forwarded headers. By default this gateway also adds an
+      # RFC 7239 "Forwarded: proto=http;host=..." header, which Spring prefers over X-Forwarded-*, so every
+      # URL came out as http:// even behind TLS-terminating nginx — and Android release builds refuse
+      # cleartext images. Instead: no Forwarded header, X-Forwarded-Proto/Host appended to nginx's values
+      # (Spring uses the first one), and no X-Forwarded-Port (nginx sends none; the gateway's own port would
+      # produce https://host:80/...). In production nginx overwrites X-Forwarded-Proto and X-Forwarded-Host,
+      # and the gateway only listens on 127.0.0.1, so clients cannot inject them.
+      forwarded:
+        enabled: false
+      x-forwarded:
+        port-enabled: false
       httpclient:
         connect-timeout: 3000
         response-timeout: 20s
@@ -29,7 +40,7 @@ spring:
         - id: studyhall-service
           uri: ${STUDYHALL_SERVICE_URL:http://localhost:8083}
           predicates:
-            - Path=/api/vendors/**,/api/studyhalls/**,/api/programs/**,/api/amenities/**,/api/bookings/**,/api/payments/**,/api/incharge,/api/incharge/**
+            - Path=/api/vendors/**,/api/studyhalls/**,/api/programs/**,/api/categories,/api/categories/**,/api/amenities/**,/api/bookings/**,/api/payments/**,/api/incharge,/api/incharge/**
         # Legacy Partner-app contract (formerly spacz-partner-service), served by studyhall-service.
         - id: studyhall-legacy-partner-api
           uri: ${STUDYHALL_SERVICE_URL:http://localhost:8083}

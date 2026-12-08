@@ -33,4 +33,12 @@ public interface WalletEntryRepository extends JpaRepository<WalletEntry, Long> 
 
     @Query("select coalesce(sum(e.amount), 0) from WalletEntry e where e.vendorId = :vendorId and e.type = :type")
     BigDecimal sumByType(@Param("vendorId") Long vendorId, @Param("type") WalletEntryType type);
+
+    @Query("""
+            select coalesce(sum(e.amount), 0) from WalletEntry e
+            where e.vendorId = :vendorId and e.type = :type and e.createdAt >= :from and e.createdAt < :to""")
+    java.math.BigDecimal sumByTypeBetween(@org.springframework.data.repository.query.Param("vendorId") Long vendorId,
+                                          @org.springframework.data.repository.query.Param("type") com.spacz.studyhall.wallet.entity.WalletEntryType type,
+                                          @org.springframework.data.repository.query.Param("from") java.time.Instant from,
+                                          @org.springframework.data.repository.query.Param("to") java.time.Instant to);
 }

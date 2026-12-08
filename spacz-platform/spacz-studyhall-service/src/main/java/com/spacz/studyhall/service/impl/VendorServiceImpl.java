@@ -5,6 +5,7 @@ import com.spacz.studyhall.notify.StudyHallNotifier;
 import com.spacz.studyhall.dto.PageResponse;
 import com.spacz.studyhall.dto.vendor.AdminVendorResponse;
 import com.spacz.studyhall.dto.vendor.CreateVendorProfileRequest;
+import com.spacz.studyhall.dto.vendor.SocialLinks;
 import com.spacz.studyhall.dto.vendor.VendorProfileRequest;
 import com.spacz.studyhall.dto.vendor.VendorProfileResponse;
 import com.spacz.studyhall.dto.vendor.VendorPublicResponse;
@@ -175,6 +176,10 @@ public class VendorServiceImpl implements VendorService {
         profile.setGstNumber(trimToNull(request.gstNumber()));
         profile.setDescription(trimToNull(request.description()));
         profile.setLogoUrl(trimToNull(request.logoUrl()));
+        // Optional links: null = leave as is (older app versions do not send them), "" = remove.
+        if (request.instagramUrl() != null) profile.setInstagramUrl(SocialLinks.instagram(request.instagramUrl()));
+        if (request.linkedinUrl() != null) profile.setLinkedinUrl(SocialLinks.linkedin(request.linkedinUrl()));
+        if (request.websiteUrl() != null) profile.setWebsiteUrl(SocialLinks.website(request.websiteUrl()));
     }
 
     private static String trimToNull(String value) {

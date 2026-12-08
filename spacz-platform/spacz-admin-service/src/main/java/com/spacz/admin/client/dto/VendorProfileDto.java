@@ -8,5 +8,6 @@ public record VendorProfileDto(Long id, Long vendorId, String businessName, Stri
                                String gstNumber, String description, String logoUrl, String status,
                                String statusReason, List<String> missingForSubmission, Instant submittedAt,
                                Instant approvedAt, Instant createdAt, Instant updatedAt,
-                               Boolean payAtHallEnabled) {
+                               Boolean payAtHallEnabled, String instagramUrl, String linkedinUrl,
+                               String websiteUrl) {
 }

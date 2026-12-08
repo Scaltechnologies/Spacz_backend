@@ -258,8 +258,8 @@ public class EnrollmentServiceImpl implements EnrollmentService {
         }
         UserSummaryDto s = accounts.get(e.getUserId());
         return s == null
-                ? new StudentInfo(e.getUserId(), null, null, null, true)
-                : new StudentInfo(e.getUserId(), BookingServiceImpl.fullName(s), s.phone(), s.email(), true);
+                ? new StudentInfo(e.getUserId(), null, null, null, true, null, null)
+                : StudentInfo.of(s, BookingServiceImpl.fullName(s));
     }
 
     private LocalDate today() {

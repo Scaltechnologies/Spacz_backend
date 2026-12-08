@@ -109,6 +109,7 @@ public class StudyHallQueryServiceImpl implements StudyHallQueryService {
                 .and(StudyHallSpecifications.textMatches(c.search()))
                 .and(StudyHallSpecifications.inCity(c.city()))
                 .and(StudyHallSpecifications.supportsProgram(c.programId()))
+                .and(StudyHallSpecifications.inCategory(c.categoryId()))
                 .and(StudyHallSpecifications.hasAllAmenities(c.amenityIds()))
                 .and(StudyHallSpecifications.priceBetween(c.minPrice(), c.maxPrice()))
                 .and(StudyHallSpecifications.withinRadius(c.latitude(), c.longitude(), radius))

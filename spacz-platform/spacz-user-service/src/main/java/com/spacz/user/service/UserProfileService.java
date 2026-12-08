@@ -5,6 +5,8 @@ import com.spacz.user.dto.UserProfileResponse;
 import com.spacz.user.dto.internal.CreateUserProfileRequest;
 import com.spacz.user.dto.internal.UserSummaryResponse;
 
+import com.spacz.user.dto.TenantLookupResponse;
+import org.springframework.web.multipart.MultipartFile;
 import java.util.Collection;
 import java.util.List;
 
@@ -22,6 +24,18 @@ public interface UserProfileService {
     CreationResult createProfile(CreateUserProfileRequest request);
 
     List<UserSummaryResponse> getSummaries(Collection<Long> userIds);
+
+    /** Uploads or replaces the caller's profile photo (JPEG/PNG, checked from content). */
+    UserProfileResponse uploadPhoto(Long userId, MultipartFile file);
+
+    /** Removes the caller's profile photo (initials are shown instead). */
+    UserProfileResponse removePhoto(Long userId);
+
+    /** A stored profile photo by {@code <userId>/<file>}; 404 unless it is some user's current photo. */
+    UserDocumentService.StoredFile openPhoto(String userIdAndFile);
+
+    /** Partner-side lookup of a student by SPACZ ID; minimal details only. 404 when no such ID. */
+    TenantLookupResponse lookupBySpaczId(String spaczId);
 
     record CreationResult(UserProfileResponse profile, boolean created) {
     }

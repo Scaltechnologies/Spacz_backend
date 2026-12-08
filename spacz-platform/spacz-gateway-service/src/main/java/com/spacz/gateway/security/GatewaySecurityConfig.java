@@ -77,6 +77,9 @@ public class GatewaySecurityConfig {
                                 "/api/studyhalls/*/enrollments", "/api/studyhalls/*/enrollments/**",
                                 "/api/studyhalls/*/bookings", "/api/studyhalls/*/bookings/**").hasAnyRole("VENDOR", "INCHARGE")
                         .pathMatchers(HttpMethod.GET, "/api/programs/all", "/api/amenities/all").hasRole("ADMIN")
+                        // Space categories: the active list is public; everything else (admin list, writes, hall tags) is ADMIN.
+                        .pathMatchers(HttpMethod.GET, "/api/categories").permitAll()
+                        .pathMatchers("/api/categories", "/api/categories/**").hasRole("ADMIN")
                         .pathMatchers(HttpMethod.GET, "/api/studyhalls", "/api/studyhalls/**", "/api/programs",
                                 "/api/programs/**", "/api/amenities", "/api/amenities/**", "/api/vendors/*", "/api/offers",
                                 "/api/notifications/categories", "/api/media/admin/**", "/api/banners").permitAll()
@@ -86,6 +89,9 @@ public class GatewaySecurityConfig {
                         .pathMatchers("/api/owners/**", "/api/properties/**", "/api/blocks/**", "/api/seats/**",
                                 "/amenities/**", "/images/**").hasRole("VENDOR")
                         .pathMatchers("/api/vendors/**").hasRole("VENDOR")
+                        // Profile photos are public (unguessable names); SPACZ-ID lookup is for partners/staff.
+                        .pathMatchers(HttpMethod.GET, "/api/users/media/avatars/**").permitAll()
+                        .pathMatchers(HttpMethod.GET, "/api/users/lookup").hasAnyRole("VENDOR", "INCHARGE", "ADMIN")
                         .pathMatchers("/api/users/**").hasAnyRole("USER", "ADMIN")
                         // Mirrors studyhall-service: creating a hall is owner-only; hall writes are owner or incharge
                         // (studyhall-service keeps delete / submit / visibility owner-only and checks assignments).

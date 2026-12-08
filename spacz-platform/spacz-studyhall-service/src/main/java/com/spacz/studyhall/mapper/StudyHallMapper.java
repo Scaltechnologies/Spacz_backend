@@ -32,12 +32,13 @@ public class StudyHallMapper {
                 v.getEmail(), v.getPhone(), v.getAddressLine(), v.getCity(), v.getState(), v.getPincode(),
                 v.getGstNumber(), v.getDescription(), v.getLogoUrl(), v.getStatus(), v.getStatusReason(),
                 v.missingForSubmission(), v.getSubmittedAt(), v.getApprovedAt(), v.getCreatedAt(), v.getUpdatedAt(),
-                v.isPayAtHallEnabled());
+                v.isPayAtHallEnabled(), v.getInstagramUrl(), v.getLinkedinUrl(), v.getWebsiteUrl());
     }
 
     public VendorPublicResponse toPublic(VendorProfile v, long liveStudyHalls) {
         return new VendorPublicResponse(v.getVendorId(), v.displayName(), v.getCity(), v.getState(),
-                v.getDescription(), v.getLogoUrl(), liveStudyHalls);
+                v.getDescription(), MediaUrls.resolve(v.getLogoUrl()), liveStudyHalls, v.getInstagramUrl(),
+                v.getLinkedinUrl(), v.getWebsiteUrl());
     }
 
     public AmenityResponse toResponse(Amenity a) {
@@ -75,7 +76,7 @@ public class StudyHallMapper {
                 h.getName(), h.getAddressLine(), h.getCity(), h.getState(), h.getLatitude(), h.getLongitude(),
                 h.getPricePerDay(), h.getPricePerMonth(), h.getStatus(), coverUrl(h),
                 h.getAmenities().stream().map(Amenity::getName).sorted().toList(),
-                programs(h), seatCount, distanceKm);
+                programs(h), seatCount, distanceKm, MediaUrls.resolve(h.getLogoUrl()));
     }
 
     public StudyHallDetailResponse toDetail(StudyHall h, long totalSeats) {
@@ -90,7 +91,9 @@ public class StudyHallMapper {
                         .map(this::toResponse).toList(),
                 h.getBlocks().stream().map(this::toSummary).toList(),
                 totalSeats, h.getSubmittedAt(), h.getApprovedAt(), h.getCreatedAt(), h.getUpdatedAt(),
-                h.getAlternatePhone());
+                h.getAlternatePhone(), MediaUrls.resolve(h.getLogoUrl()), MediaUrls.resolve(h.getBannerUrl()),
+                new StudyHallDetailResponse.VendorLinks(h.getVendor().getInstagramUrl(), h.getVendor().getLinkedinUrl(),
+                        h.getVendor().getWebsiteUrl()));
     }
 
     private List<ProgramRef> programs(StudyHall h) {

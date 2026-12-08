@@ -59,6 +59,55 @@ public class HallImageService {
         if (hall.getImages().size() >= properties.maxImages()) {
             throw new BusinessRuleException("A study hall can have at most " + properties.maxImages() + " images");
         }
+        String key = storeValidated(hall.getId(), file);
+
+        boolean makeCover = cover || hall.getImages().isEmpty();
+        if (makeCover) {
+            hall.getImages().forEach(image -> image.setCover(false));
+        }
+        hall.getImages().add(StudyHallImage.of(hall, MediaUrls.forKey(key), trimToNull(caption), hall.getImages().size(), makeCover));
+        log.info("Image {} stored for study hall {}", key, hall.getId());
+        notifier.hallImageUploaded(hall);
+        return assembler.detail(studyHallRepository.saveAndFlush(hall));
+    }
+
+    public enum BrandingKind { LOGO, BANNER }
+
+    /** Sets or replaces the hall's profile picture (LOGO) or banner; the replaced upload is deleted after commit. */
+    @Transactional
+    public StudyHallDetailResponse uploadBranding(Long vendorId, Long studyHallId, BrandingKind kind, MultipartFile file) {
+        StudyHall hall = vendorAccess.writableHall(vendorId, studyHallId);
+        String key = storeValidated(hall.getId(), file);
+        String previous = kind == BrandingKind.LOGO ? hall.getLogoUrl() : hall.getBannerUrl();
+        if (kind == BrandingKind.LOGO) {
+            hall.setLogoUrl(MediaUrls.forKey(key));
+        } else {
+            hall.setBannerUrl(MediaUrls.forKey(key));
+        }
+        deleteFileAfterCommit(previous);
+        log.info("{} stored for study hall {}", kind, hall.getId());
+        notifier.hallImageUploaded(hall);
+        return assembler.detail(studyHallRepository.saveAndFlush(hall));
+    }
+
+    @Transactional
+    public StudyHallDetailResponse removeBranding(Long vendorId, Long studyHallId, BrandingKind kind) {
+        StudyHall hall = vendorAccess.writableHall(vendorId, studyHallId);
+        String previous = kind == BrandingKind.LOGO ? hall.getLogoUrl() : hall.getBannerUrl();
+        if (kind == BrandingKind.LOGO) {
+            hall.setLogoUrl(null);
+        } else {
+            hall.setBannerUrl(null);
+        }
+        deleteFileAfterCommit(previous);
+        return assembler.detail(studyHallRepository.saveAndFlush(hall));
+    }
+
+    /**
+     * Checks an upload (size, JPEG/PNG from its content), stores it under the hall and returns the storage key.
+     * The file is removed again if the surrounding transaction does not commit.
+     */
+    private String storeValidated(Long hallId, MultipartFile file) {
         if (file == null || file.isEmpty()) {
             throw new BusinessRuleException("EMPTY_FILE", "Please choose an image to upload");
         }
@@ -77,11 +126,11 @@ public class HallImageService {
             throw new BusinessRuleException("UNSUPPORTED_FILE_TYPE", "Only JPEG and PNG images are allowed");
         }
 
-        String key = hall.getId() + "/" + UUID.randomUUID() + "." + extension;
+        String key = hallId + "/" + UUID.randomUUID() + "." + extension;
         try {
             storage.store(key, new ByteArrayInputStream(bytes));
         } catch (IOException ex) {
-            log.error("Storing image for study hall {} failed", hall.getId(), ex);
+            log.error("Storing image for study hall {} failed", hallId, ex);
             throw new SpaczException(HttpStatus.INTERNAL_SERVER_ERROR, "STORAGE_ERROR", "The image could not be saved. Please try again.");
         }
         // the file is removed again if the database change does not commit
@@ -93,15 +142,7 @@ public class HallImageService {
                 }
             }
         });
-
-        boolean makeCover = cover || hall.getImages().isEmpty();
-        if (makeCover) {
-            hall.getImages().forEach(image -> image.setCover(false));
-        }
-        hall.getImages().add(StudyHallImage.of(hall, MediaUrls.forKey(key), trimToNull(caption), hall.getImages().size(), makeCover));
-        log.info("Image stored for study hall {} ({} bytes, {})", hall.getId(), bytes.length, extension);
-        notifier.hallImageUploaded(hall);
-        return assembler.detail(studyHallRepository.saveAndFlush(hall));
+        return key;
     }
 
     /** An uploaded photo, public like the hall's other details. */

@@ -58,4 +58,33 @@ public class UserServiceClient extends BaseServiceClient {
                 .onStatus(HttpStatusCode::isError, errorHandler())
                 .body(JsonNode.class));
     }
+
+    /** A student's ID proofs (metadata), passed through. */
+    public JsonNode documents(Long userId) {
+        return execute(() -> restClient.get()
+                .uri("/internal/users/{userId}/documents", userId)
+                .retrieve()
+                .onStatus(HttpStatusCode::isError, errorHandler())
+                .body(JsonNode.class));
+    }
+
+    /** One ID-proof image with its content type. */
+    public org.springframework.http.ResponseEntity<byte[]> documentFile(Long userId, String type) {
+        return execute(() -> restClient.get()
+                .uri("/internal/users/{userId}/documents/{type}/file", userId, type)
+                .retrieve()
+                .onStatus(HttpStatusCode::isError, errorHandler())
+                .toEntity(byte[].class));
+    }
+
+    /** Records a verification decision. */
+    public JsonNode reviewDocument(Long userId, String type, Object body) {
+        return execute(() -> restClient.put()
+                .uri("/internal/users/{userId}/documents/{type}/review", userId, type)
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .body(body)
+                .retrieve()
+                .onStatus(HttpStatusCode::isError, errorHandler())
+                .body(JsonNode.class));
+    }
 }

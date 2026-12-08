@@ -1,5 +1,7 @@
 package com.spacz.user.mapper;
 
+import com.spacz.user.support.UserMediaUrls;
+
 import com.spacz.user.dto.ActivityResponse;
 import com.spacz.user.dto.UserProfileResponse;
 import com.spacz.user.dto.UserProgramResponse;
@@ -14,14 +16,14 @@ public class UserMapper {
 
     public UserProfileResponse toResponse(UserProfile p) {
         return new UserProfileResponse(p.getId(), p.getUserId(), p.getEmail(), p.getFirstName(), p.getLastName(),
-                p.getPhone(), p.getProfileImageUrl(), p.getDateOfBirth(), p.getCity(), p.getState(), p.getBio(),
+                p.getPhone(), UserMediaUrls.resolve(p.getProfileImageUrl()), p.getDateOfBirth(), p.getCity(), p.getState(), p.getBio(),
                 p.getEducationLevel(), p.getPreferredCity(), p.getPreferredStudySlot(), p.getDailyStudyHoursGoal(),
-                p.getCreatedAt(), p.getUpdatedAt());
+                p.getCreatedAt(), p.getUpdatedAt(), p.getSpaczId());
     }
 
     public UserSummaryResponse toSummary(UserProfile p) {
         return new UserSummaryResponse(p.getUserId(), p.getFirstName(), p.getLastName(), p.getEmail(), p.getPhone(),
-                p.getCity());
+                p.getCity(), p.getSpaczId(), p.getProfileImageUrl());
     }
 
     public UserProgramResponse toResponse(UserProgram p) {
