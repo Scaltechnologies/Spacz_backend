@@ -125,4 +125,13 @@ public interface BookingRepository extends JpaRepository<Booking, Long>, JpaSpec
             where b.status = com.spacz.studyhall.entity.BookingStatus.CONFIRMED
               and b.startDate <= :day and b.endDate >= :day""")
     long countConfirmedOn(@Param("day") LocalDate day);
+
+    /** A vendor's paid bookings (CONFIRMED / COMPLETED) confirmed in [from, to), with hall and vendor. */
+    @Query("""
+            select b from Booking b join fetch b.studyHall h join fetch h.vendor v
+            where v.vendorId = :vendorId and b.status in :statuses and b.confirmedAt >= :from and b.confirmedAt < :to""")
+    List<Booking> findConfirmedForVendor(@org.springframework.data.repository.query.Param("vendorId") Long vendorId,
+                                         @org.springframework.data.repository.query.Param("statuses") java.util.Collection<com.spacz.studyhall.entity.BookingStatus> statuses,
+                                         @org.springframework.data.repository.query.Param("from") java.time.Instant from,
+                                         @org.springframework.data.repository.query.Param("to") java.time.Instant to);
 }

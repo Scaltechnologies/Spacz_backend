@@ -14,6 +14,9 @@ public interface DocumentStorage {
 
     InputStream open(String key) throws IOException;
 
+    /** Size in bytes of a stored file. */
+    long size(String key) throws IOException;
+
     /** Deletes the file if it exists. */
     void delete(String key) throws IOException;
 }

@@ -33,11 +33,14 @@ public class AccountErasureServiceImpl implements AccountErasureService {
     @Transactional
     public void erase(Long userId) {
         List<UserDocument> documents = documentRepository.findByUserId(userId);
-        List<String> storageKeys = documents.stream().map(UserDocument::getStorageKey).toList();
+        List<String> storageKeys = new java.util.ArrayList<>(documents.stream().map(UserDocument::getStorageKey).toList());
+        java.util.Optional<com.spacz.user.entity.UserProfile> found = profileRepository.findByUserId(userId);
+        found.map(p -> com.spacz.user.support.UserMediaUrls.storageKeyOf(p.getProfileImageUrl()))
+                .ifPresent(storageKeys::add);
         documentRepository.deleteAll(documents);
         programRepository.deleteAll(programRepository.findByUserIdOrderByCreatedAtDesc(userId));
 
-        profileRepository.findByUserId(userId).ifPresent(profile -> {
+        found.ifPresent(profile -> {
             profile.setFirstName(ERASED_FIRST_NAME);
             profile.setLastName(ERASED_LAST_NAME);
             profile.setEmail(null);

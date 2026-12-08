@@ -19,6 +19,16 @@ public enum AuditAction {
     PROGRAM_CREATED,
     PROGRAM_UPDATED,
     PROGRAM_DEACTIVATED,
+    CATEGORY_CREATED,
+    CATEGORY_UPDATED,
+    CATEGORY_DELETED,
+    CATEGORY_HALLS_UPDATED,
+    /** An admin opened / decided on a student's ID proof. */
+    USER_DOCUMENT_VIEWED,
+    USER_DOCUMENT_VERIFIED,
+    USER_DOCUMENT_REJECTED,
+    /** A partner opened a current tenant's ID proof (reported by studyhall-service). */
+    TENANT_DOCUMENT_VIEWED,
     AMENITY_CREATED,
     AMENITY_UPDATED,
     OFFER_CREATED,

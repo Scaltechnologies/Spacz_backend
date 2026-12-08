@@ -44,6 +44,11 @@ public class LocalDocumentStorage implements DocumentStorage {
     }
 
     @Override
+    public long size(String key) throws IOException {
+        return Files.size(resolve(key));
+    }
+
+    @Override
     public void delete(String key) throws IOException {
         Files.deleteIfExists(resolve(key));
     }

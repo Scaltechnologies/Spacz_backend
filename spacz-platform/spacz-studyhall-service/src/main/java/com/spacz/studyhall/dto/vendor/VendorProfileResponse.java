@@ -14,5 +14,6 @@ public record VendorProfileResponse(Long id, Long vendorId, String businessName,
                                     String gstNumber, String description, String logoUrl, VendorStatus status,
                                     String statusReason, List<String> missingForSubmission, Instant submittedAt,
                                     Instant approvedAt, Instant createdAt, Instant updatedAt,
-                                    boolean payAtHallEnabled) {
+                                    boolean payAtHallEnabled, String instagramUrl, String linkedinUrl,
+                                    String websiteUrl) {
 }

@@ -1,5 +1,7 @@
 package com.spacz.studyhall.dto.hall;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import com.spacz.studyhall.entity.StudyHallStatus;
 
 import java.math.BigDecimal;
@@ -15,5 +17,12 @@ public record StudyHallDetailResponse(Long id, Long vendorId, String vendorBusin
                                       List<ProgramRef> programs, List<OperatingHoursResponse> operatingHours,
                                       List<BlockSummary> blocks, long totalSeats, Instant submittedAt,
                                       Instant approvedAt, Instant createdAt, Instant updatedAt,
-                                      String alternatePhone) {
+                                      String alternatePhone,
+                                      @Schema(description = "The hall's profile picture (square)") String logoUrl,
+                                      @Schema(description = "Wide banner for the top of the hall page") String bannerUrl,
+                                      @Schema(description = "The partner's public business links") VendorLinks vendorLinks) {
+
+    /** Public links of the hall's partner; each is null when not set. */
+    public record VendorLinks(String instagramUrl, String linkedinUrl, String websiteUrl) {
+    }
 }

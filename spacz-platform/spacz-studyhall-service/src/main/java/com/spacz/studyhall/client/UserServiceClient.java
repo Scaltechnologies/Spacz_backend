@@ -2,7 +2,10 @@ package com.spacz.studyhall.client;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.spacz.studyhall.client.dto.RecordActivityRequest;
+import com.spacz.studyhall.client.dto.UserDocumentDto;
 import com.spacz.studyhall.client.dto.UserSummaryDto;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import com.spacz.studyhall.config.ServiceClientFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
@@ -22,6 +25,9 @@ public class UserServiceClient extends BaseServiceClient {
     private static final ParameterizedTypeReference<List<UserSummaryDto>> USER_LIST = new ParameterizedTypeReference<>() {
     };
 
+    private static final ParameterizedTypeReference<List<UserDocumentDto>> DOCUMENT_LIST = new ParameterizedTypeReference<>() {
+    };
+
     private final RestClient restClient;
 
     public UserServiceClient(ServiceClientFactory factory, ObjectMapper objectMapper,
@@ -37,6 +43,31 @@ public class UserServiceClient extends BaseServiceClient {
                 .retrieve()
                 .onStatus(HttpStatusCode::isError, errorHandler())
                 .body(USER_LIST));
+    }
+
+    /** A student's ID proofs (metadata). Callers must have checked the requester may see them. */
+    public List<UserDocumentDto> findDocuments(Long userId) {
+        return execute(() -> restClient.get()
+                .uri("/internal/users/{userId}/documents", userId)
+                .retrieve()
+                .onStatus(HttpStatusCode::isError, errorHandler())
+                .body(DOCUMENT_LIST));
+    }
+
+    /** One ID-proof image. Callers must have checked the requester may see it. */
+    public DocumentFile openDocument(Long userId, String type) {
+        return execute(() -> {
+            ResponseEntity<byte[]> response = restClient.get()
+                    .uri("/internal/users/{userId}/documents/{type}/file", userId, type)
+                    .retrieve()
+                    .onStatus(HttpStatusCode::isError, errorHandler())
+                    .toEntity(byte[].class);
+            MediaType contentType = response.getHeaders().getContentType();
+            return new DocumentFile(contentType == null ? "application/octet-stream" : contentType.toString(), response.getBody());
+        });
+    }
+
+    public record DocumentFile(String contentType, byte[] content) {
     }
 
     public void recordActivity(Long userId, RecordActivityRequest request) {

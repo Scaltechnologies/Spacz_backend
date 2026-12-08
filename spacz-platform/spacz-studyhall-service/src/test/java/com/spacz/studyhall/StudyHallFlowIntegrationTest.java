@@ -148,7 +148,7 @@ class StudyHallFlowIntegrationTest extends ApiTestSupport {
 
         // 9. The vendor's students: the confirmed booker and the walk-in.
         when(userServiceClient.findUsers(any())).thenReturn(List.of(
-                new UserSummaryDto(900L, "Asha", "Rao", "asha@example.com", "+919800000000", "Hyderabad")));
+                new UserSummaryDto(900L, "Asha", "Rao", "asha@example.com", "+919800000000", "Hyderabad", "SPZ0000001", null)));
         mvc.perform(get("/api/vendors/me/students").header(HttpHeaders.AUTHORIZATION, vendor))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(2));

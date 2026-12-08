@@ -74,6 +74,16 @@ public class VendorProfile {
     @Column(name = "logo_url", length = 500)
     private String logoUrl;
 
+    /** Public business links shown on the partner's hall pages (validated and normalised to https URLs). */
+    @Column(name = "instagram_url", length = 300)
+    private String instagramUrl;
+
+    @Column(name = "linkedin_url", length = 300)
+    private String linkedinUrl;
+
+    @Column(name = "website_url", length = 300)
+    private String websiteUrl;
+
     @Setter(AccessLevel.NONE)
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)

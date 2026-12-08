@@ -21,5 +21,16 @@ public record VendorProfileRequest(
         @Pattern(regexp = ValidationPatterns.PINCODE, message = ValidationPatterns.PINCODE_MESSAGE) String pincode,
         @Schema(example = "36AABCU9603R1ZM") @Size(max = 20) String gstNumber,
         @Size(max = 2000) String description,
-        @URL @Size(max = 500) String logoUrl) {
+        @URL @Size(max = 500) String logoUrl,
+        @Schema(description = "Instagram handle (@name) or profile URL. Omit/null = unchanged, \"\" = remove.",
+                example = "@focusstudyhall")
+        @Size(max = 300) @Pattern(regexp = SocialLinks.INSTAGRAM, message = "must be an Instagram handle or instagram.com link")
+        String instagramUrl,
+        @Schema(description = "LinkedIn profile/company URL. Omit/null = unchanged, \"\" = remove.",
+                example = "https://www.linkedin.com/company/focus-study-hall")
+        @Size(max = 300) @Pattern(regexp = SocialLinks.LINKEDIN, message = "must be a linkedin.com/in/, /company/ or /school/ link")
+        String linkedinUrl,
+        @Schema(description = "Website URL. Omit/null = unchanged, \"\" = remove.", example = "https://focushall.in")
+        @Size(max = 300) @Pattern(regexp = SocialLinks.WEBSITE, message = "must be a website address starting with http:// or https://")
+        String websiteUrl) {
 }

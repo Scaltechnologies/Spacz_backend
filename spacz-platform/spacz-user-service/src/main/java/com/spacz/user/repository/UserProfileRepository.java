@@ -13,5 +13,7 @@ public interface UserProfileRepository extends JpaRepository<UserProfile, Long> 
 
     boolean existsByUserId(Long userId);
 
+    Optional<UserProfile> findBySpaczId(String spaczId);
+
     List<UserProfile> findByUserIdIn(Collection<Long> userIds);
 }

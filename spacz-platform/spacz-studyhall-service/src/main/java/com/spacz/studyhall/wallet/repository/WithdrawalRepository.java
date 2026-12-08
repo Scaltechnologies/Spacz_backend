@@ -33,4 +33,12 @@ public interface WithdrawalRepository extends JpaRepository<Withdrawal, Long>, J
     @Query("select coalesce(sum(w.amount), 0) from Withdrawal w where w.vendorId = :vendorId and w.status in :statuses")
     BigDecimal sumByVendorAndStatusIn(@Param("vendorId") Long vendorId,
                                       @Param("statuses") Collection<WithdrawalStatus> statuses);
+
+    @Query("""
+            select coalesce(sum(w.amount), 0) from Withdrawal w
+            where w.vendorId = :vendorId and w.status = com.spacz.studyhall.wallet.entity.WithdrawalStatus.PAID
+              and w.paidAt >= :from and w.paidAt < :to""")
+    java.math.BigDecimal sumPaidBetween(@org.springframework.data.repository.query.Param("vendorId") Long vendorId,
+                                        @org.springframework.data.repository.query.Param("from") java.time.Instant from,
+                                        @org.springframework.data.repository.query.Param("to") java.time.Instant to);
 }

@@ -1,5 +1,6 @@
 package com.spacz.user.service;
 
+import com.spacz.user.dto.DocumentReviewRequest;
 import com.spacz.user.dto.UserDocumentResponse;
 import com.spacz.user.entity.UserDocument;
 import org.springframework.web.multipart.MultipartFile;
@@ -16,6 +17,9 @@ public interface UserDocumentService {
 
     /** The stored file of the caller's own document. */
     StoredFile open(Long userId, UserDocument.Type type);
+
+    /** An admin's verification decision (admin-service, through the internal API). */
+    UserDocumentResponse review(Long userId, UserDocument.Type type, DocumentReviewRequest request);
 
     record StoredFile(String contentType, long sizeBytes, InputStream content) {
     }

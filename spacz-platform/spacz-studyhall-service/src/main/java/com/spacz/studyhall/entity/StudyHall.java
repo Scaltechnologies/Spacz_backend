@@ -83,6 +83,14 @@ public class StudyHall {
     @Column(name = "alternate_phone", length = 20)
     private String alternatePhone;
 
+    /** The hall's profile picture (square logo) — an uploaded media path or external URL. */
+    @Column(name = "logo_url", length = 500)
+    private String logoUrl;
+
+    /** Wide banner shown at the top of the hall's page in the student app. */
+    @Column(name = "banner_url", length = 500)
+    private String bannerUrl;
+
     @Column(name = "contact_email", length = 254)
     private String contactEmail;
 

@@ -147,7 +147,7 @@ class AdminApiIntegrationTest {
     void studentDetailComposesAllServicesAndDegradesPerPart() throws Exception {
         when(authClient.getAccount(88L)).thenReturn(AdminFixtures.account(88L, "USER", "ACTIVE"));
         when(userClient.getProfile(88L)).thenReturn(new UserProfileDto(1L, 88L, null, "Asha", "Rao", "+9199", null,
-                null, "Hyderabad", null, null, null, null, null));
+                null, "Hyderabad", null, null, null, null, null, "SPZ0000001"));
         when(userClient.programs(88L)).thenReturn(objectMapper.readTree("[{\"programName\":\"GATE\"}]"));
         when(studyHallClient.enrollments(88L)).thenThrow(new ServiceUnavailableException("studyhall-service", "down"));
 

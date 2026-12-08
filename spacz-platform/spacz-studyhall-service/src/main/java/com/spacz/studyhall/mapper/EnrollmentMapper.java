@@ -20,6 +20,6 @@ public class EnrollmentMapper {
     }
 
     public static StudentInfo guest(Enrollment e) {
-        return new StudentInfo(null, e.getGuestName(), e.getGuestPhone(), e.getGuestEmail(), false);
+        return new StudentInfo(null, e.getGuestName(), e.getGuestPhone(), e.getGuestEmail(), false, null, null);
     }
 }

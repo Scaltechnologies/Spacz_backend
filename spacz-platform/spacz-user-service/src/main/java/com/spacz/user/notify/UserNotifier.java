@@ -14,10 +14,7 @@ public class UserNotifier {
     private final Notifications notifications;
 
     public void documentUploaded(Long userId, UserDocument document, boolean replaced) {
-        String name = switch (document.getDocumentType()) {
-            case AADHAAR_FRONT -> "Aadhaar (front)";
-            case AADHAAR_BACK -> "Aadhaar (back)";
-        };
+        String name = label(document.getDocumentType());
         notifications.send(NotificationEvent.toUser(userId, "USER", "UPLOAD", "DOCUMENT_UPLOADED",
                         name + (replaced ? " replaced" : " uploaded"),
                         "We received your " + name + ". It will be verified shortly.")
@@ -25,6 +22,32 @@ public class UserNotifier {
         notifications.send(NotificationEvent.toAdmins("ADMIN", "DOCUMENT_UPLOADED", "Student document to verify",
                         "Student #" + userId + " uploaded " + name + ".")
                 .about("USER_ACCOUNT", userId).inAppOnly());
+    }
+
+    public void documentReviewed(Long userId, UserDocument document) {
+        String name = label(document.getDocumentType());
+        boolean ok = document.getVerificationStatus() == UserDocument.VerificationStatus.VERIFIED;
+        if (document.getVerificationStatus() == UserDocument.VerificationStatus.PENDING) {
+            return;
+        }
+        notifications.send(NotificationEvent.toUser(userId, "USER", "UPLOAD", ok ? "DOCUMENT_VERIFIED" : "DOCUMENT_REJECTED",
+                        ok ? name + " verified" : name + " needs attention",
+                        ok ? "Your " + name + " has been verified."
+                                : "Your " + name + " could not be verified: " + document.getReviewNote()
+                                        + ". Please upload it again.")
+                .about("USER_DOCUMENT", document.getId()).with("screen", "documents").inAppOnly());
+    }
+
+    public static String label(UserDocument.Type type) {
+        return switch (type) {
+            case AADHAAR_FRONT -> "Aadhaar (front)";
+            case AADHAAR_BACK -> "Aadhaar (back)";
+            case PAN_CARD -> "PAN card";
+            case DRIVING_LICENCE -> "Driving licence";
+            case PASSPORT -> "Passport";
+            case VOTER_ID -> "Voter ID";
+            case COLLEGE_ID -> "College ID";
+        };
     }
 
     public void feedbackSubmitted(Long userId, Long feedbackId, int rating, String comment) {

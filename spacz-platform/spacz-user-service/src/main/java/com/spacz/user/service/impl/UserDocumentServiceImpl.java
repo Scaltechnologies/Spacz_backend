@@ -1,5 +1,6 @@
 package com.spacz.user.service.impl;
 
+import com.spacz.user.dto.DocumentReviewRequest;
 import com.spacz.user.dto.UserDocumentResponse;
 import com.spacz.user.entity.UserDocument;
 import com.spacz.user.exception.BusinessRuleException;
@@ -114,6 +115,22 @@ public class UserDocumentServiceImpl implements UserDocumentService {
             log.error("Document file {} missing for user {}", document.getStorageKey(), userId, ex);
             throw new ResourceNotFoundException("The document file is missing. Please upload it again.");
         }
+    }
+
+    @Override
+    @Transactional
+    public UserDocumentResponse review(Long userId, UserDocument.Type type, DocumentReviewRequest request) {
+        UserDocument document = documentRepository.findByUserIdAndDocumentType(userId, type)
+                .orElseThrow(() -> new ResourceNotFoundException("Document", type));
+        try {
+            document.review(request.status(), request.note(), request.reviewerId(), Instant.now());
+        } catch (IllegalArgumentException ex) {
+            throw new BusinessRuleException("REASON_REQUIRED", ex.getMessage());
+        }
+        log.info("Document {} of user {} reviewed: {}", type, userId, request.status());
+        UserDocument saved = documentRepository.saveAndFlush(document);
+        notifier.documentReviewed(userId, saved);
+        return UserDocumentResponse.from(saved);
     }
 
     static String detectImageType(byte[] bytes) {

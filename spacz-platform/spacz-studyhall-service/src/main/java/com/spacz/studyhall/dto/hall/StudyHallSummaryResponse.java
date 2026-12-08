@@ -9,5 +9,5 @@ public record StudyHallSummaryResponse(Long id, Long vendorId, String vendorBusi
                                        String city, String state, Double latitude, Double longitude,
                                        BigDecimal pricePerDay, BigDecimal pricePerMonth, StudyHallStatus status,
                                        String coverImageUrl, List<String> amenities, List<ProgramRef> programs,
-                                       long seatCount, Double distanceKm) {
+                                       long seatCount, Double distanceKm, String logoUrl) {
 }
