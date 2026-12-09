@@ -10,6 +10,7 @@ import com.spacz.studyhall.dto.hall.ImageRequest;
 import com.spacz.studyhall.dto.hall.ImageUpdateRequest;
 import com.spacz.studyhall.dto.hall.OperatingHoursRequest;
 import com.spacz.studyhall.dto.hall.ProgramIdsRequest;
+import com.spacz.studyhall.dto.hall.SpaceTypeRequest;
 import com.spacz.studyhall.dto.hall.LocationResponse;
 import com.spacz.studyhall.dto.hall.StudyHallDetailResponse;
 import com.spacz.studyhall.dto.hall.StudyHallSearchCriteria;
@@ -249,6 +250,15 @@ public class StudyHallController {
     public StudyHallDetailResponse removeAmenity(@AuthenticationPrincipal AuthenticatedUser vendor, @PathVariable Long id,
                                                  @PathVariable Long amenityId) {
         return managementService.removeAmenity(vendor.userId(), id, amenityId);
+    }
+
+    @PutMapping("/{id}/space-type")
+    @PreAuthorize("hasAnyRole('VENDOR', 'INCHARGE')")
+    @Operation(summary = "Set what kind of space this is (a category ID from GET /api/categories)",
+            security = @SecurityRequirement(name = OpenApiConfig.BEARER))
+    public StudyHallDetailResponse setSpaceType(@AuthenticationPrincipal AuthenticatedUser vendor, @PathVariable Long id,
+                                                @Valid @RequestBody SpaceTypeRequest request) {
+        return managementService.setSpaceType(vendor.userId(), id, request.categoryId());
     }
 
     @PostMapping("/{id}/programs")

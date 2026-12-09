@@ -124,6 +124,53 @@ class CategoryApiTest extends ApiTestSupport {
         send(get("/api/studyhalls/{id}", live), null, null).andExpect(status().isOk());
     }
 
+    @Test
+    void partnerPicksTheKindOfSpace() throws Exception {
+        long hall = liveHall(9201, "Pick Kind Hall");
+        String owner = TestTokens.bearer(9201, "VENDOR");
+        String stranger = TestTokens.bearer(9202, "VENDOR");
+        long library = id(send(post("/api/categories"), ADMIN, "{\"name\":\"Kind Library\"}").andExpect(status().isCreated()), "id");
+        long room = id(send(post("/api/categories"), ADMIN, "{\"name\":\"Kind Reading Room\"}").andExpect(status().isCreated()), "id");
+        long hidden = id(send(post("/api/categories"), ADMIN, "{\"name\":\"Kind Hidden\",\"active\":false}")
+                .andExpect(status().isCreated()), "id");
+
+        // Only the hall's owner; the category must exist and be active.
+        send(put("/api/studyhalls/{id}/space-type", hall), STUDENT, "{\"categoryId\":" + library + "}").andExpect(status().isForbidden());
+        send(put("/api/studyhalls/{id}/space-type", hall), stranger, "{\"categoryId\":" + library + "}").andExpect(status().is4xxClientError());
+        send(put("/api/studyhalls/{id}/space-type", hall), owner, "{}").andExpect(status().isBadRequest());
+        send(put("/api/studyhalls/{id}/space-type", hall), owner, "{\"categoryId\":" + hidden + "}").andExpect(status().isNotFound());
+        send(put("/api/studyhalls/{id}/space-type", hall), owner, "{\"categoryId\":999999}").andExpect(status().isNotFound());
+
+        send(put("/api/studyhalls/{id}/space-type", hall), owner, "{\"categoryId\":" + library + "}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.spaceType.id").value(library))
+                .andExpect(jsonPath("$.spaceType.name").value("Kind Library"));
+        send(get("/api/studyhalls").param("categoryId", String.valueOf(library)), null, null)
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].spaceType.name").value("Kind Library"));
+
+        // Switching moves the tag; the old category no longer lists the hall.
+        send(put("/api/studyhalls/{id}/space-type", hall), owner, "{\"categoryId\":" + room + "}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.spaceType.name").value("Kind Reading Room"));
+        send(get("/api/studyhalls").param("categoryId", String.valueOf(library)), null, null)
+                .andExpect(jsonPath("$.totalElements").value(0));
+        send(get("/api/studyhalls/{id}", hall), null, null).andExpect(jsonPath("$.spaceType.id").value(room));
+
+        // An admin untagging the hall from that category clears the pick.
+        send(put("/api/categories/{id}/halls", room), ADMIN, "{\"hallIds\":[]}").andExpect(status().isOk());
+        send(get("/api/studyhalls/{id}", hall), null, null).andExpect(jsonPath("$.spaceType").doesNotExist());
+
+        // Deleting the picked category clears it too (and leaves the shared context as it was).
+        send(put("/api/studyhalls/{id}/space-type", hall), owner, "{\"categoryId\":" + library + "}").andExpect(status().isOk());
+        for (long id : new long[] {library, room, hidden}) {
+            send(delete("/api/categories/{id}", id), ADMIN, null).andExpect(status().isNoContent());
+        }
+        send(get("/api/studyhalls/{id}", hall), null, null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.spaceType").doesNotExist());
+    }
+
     private long liveHall(long vendorId, String name) {
         AuthenticatedUser vendor = new AuthenticatedUser(vendorId, "v" + vendorId + "@test.local", Role.VENDOR);
         vendorService.createFromRegistration(new CreateVendorProfileRequest(vendorId, vendor.email(), null, null, null, null));

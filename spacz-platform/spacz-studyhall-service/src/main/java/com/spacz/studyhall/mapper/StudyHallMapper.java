@@ -6,6 +6,7 @@ import com.spacz.studyhall.dto.hall.ImageResponse;
 import com.spacz.studyhall.storage.MediaUrls;
 import com.spacz.studyhall.dto.hall.OperatingHoursResponse;
 import com.spacz.studyhall.dto.hall.ProgramRef;
+import com.spacz.studyhall.dto.hall.SpaceTypeRef;
 import com.spacz.studyhall.dto.hall.StudyHallDetailResponse;
 import com.spacz.studyhall.dto.hall.StudyHallSummaryResponse;
 import com.spacz.studyhall.dto.program.ProgramResponse;
@@ -13,6 +14,7 @@ import com.spacz.studyhall.dto.vendor.VendorProfileResponse;
 import com.spacz.studyhall.dto.vendor.VendorPublicResponse;
 import com.spacz.studyhall.entity.Amenity;
 import com.spacz.studyhall.entity.Block;
+import com.spacz.studyhall.entity.Category;
 import com.spacz.studyhall.entity.OperatingHours;
 import com.spacz.studyhall.entity.Program;
 import com.spacz.studyhall.entity.StudyHall;
@@ -76,7 +78,7 @@ public class StudyHallMapper {
                 h.getName(), h.getAddressLine(), h.getCity(), h.getState(), h.getLatitude(), h.getLongitude(),
                 h.getPricePerDay(), h.getPricePerMonth(), h.getStatus(), coverUrl(h),
                 h.getAmenities().stream().map(Amenity::getName).sorted().toList(),
-                programs(h), seatCount, distanceKm, MediaUrls.resolve(h.getLogoUrl()));
+                programs(h), seatCount, distanceKm, MediaUrls.resolve(h.getLogoUrl()), spaceType(h));
     }
 
     public StudyHallDetailResponse toDetail(StudyHall h, long totalSeats) {
@@ -93,7 +95,14 @@ public class StudyHallMapper {
                 totalSeats, h.getSubmittedAt(), h.getApprovedAt(), h.getCreatedAt(), h.getUpdatedAt(),
                 h.getAlternatePhone(), MediaUrls.resolve(h.getLogoUrl()), MediaUrls.resolve(h.getBannerUrl()),
                 new StudyHallDetailResponse.VendorLinks(h.getVendor().getInstagramUrl(), h.getVendor().getLinkedinUrl(),
-                        h.getVendor().getWebsiteUrl()));
+                        h.getVendor().getWebsiteUrl()),
+                spaceType(h));
+    }
+
+    /** The partner's pick; an inactive category still names the hall's kind on its own page. */
+    public SpaceTypeRef spaceType(StudyHall h) {
+        Category c = h.getSpaceCategory();
+        return c == null ? null : new SpaceTypeRef(c.getId(), c.getName(), MediaUrls.resolve(c.getIconUrl()));
     }
 
     private List<ProgramRef> programs(StudyHall h) {

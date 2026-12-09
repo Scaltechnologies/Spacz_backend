@@ -83,6 +83,7 @@ public class CategoryServiceImpl implements CategoryService {
     public void delete(AuthenticatedUser admin, Long id) {
         Category category = find(id);
         String name = category.getName();
+        category.getHalls().forEach(h -> clearSpaceType(h, category));
         category.getHalls().clear();
         categoryRepository.delete(category);
         auditEvents.record(admin, "CATEGORY_DELETED", "CATEGORY", id, "Deleted category " + name);
@@ -104,6 +105,7 @@ public class CategoryServiceImpl implements CategoryService {
         if (!missing.isEmpty()) {
             throw new ResourceNotFoundException("Unknown study hall IDs: " + missing);
         }
+        category.getHalls().stream().filter(h -> !hallIds.contains(h.getId())).forEach(h -> clearSpaceType(h, category));
         category.getHalls().clear();
         category.getHalls().addAll(halls);
         categoryRepository.saveAndFlush(category);
@@ -120,6 +122,13 @@ public class CategoryServiceImpl implements CategoryService {
         }
         if (request.active() != null) {
             category.setActive(request.active());
+        }
+    }
+
+    /** A hall taken out of the category its partner picked no longer claims to be that kind of space. */
+    private static void clearSpaceType(StudyHall hall, Category category) {
+        if (hall.getSpaceCategory() != null && hall.getSpaceCategory().getId().equals(category.getId())) {
+            hall.setSpaceCategory(null);
         }
     }
 
