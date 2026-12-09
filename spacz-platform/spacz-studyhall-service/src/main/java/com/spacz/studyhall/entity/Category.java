@@ -26,6 +26,7 @@ import java.util.Set;
  * students browse by it on the home screen.
  */
 @Entity
+@BatchSize(size = 50)
 @Table(name = "categories")
 @Getter
 @Setter

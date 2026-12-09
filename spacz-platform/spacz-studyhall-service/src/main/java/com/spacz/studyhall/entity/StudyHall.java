@@ -91,6 +91,11 @@ public class StudyHall {
     @Column(name = "banner_url", length = 500)
     private String bannerUrl;
 
+    /** The kind of space the partner says this is (Study Hall, Library ...); null until they pick one. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "space_category_id")
+    private Category spaceCategory;
+
     @Column(name = "contact_email", length = 254)
     private String contactEmail;
 

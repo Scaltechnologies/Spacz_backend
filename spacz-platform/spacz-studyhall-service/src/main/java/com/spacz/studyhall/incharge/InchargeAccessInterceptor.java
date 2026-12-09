@@ -38,7 +38,7 @@ public class InchargeAccessInterceptor implements HandlerInterceptor {
 
     /** Non-GET requests on these hall sub-resources change the hall itself. */
     private static final Pattern HALL_LEVEL_WRITE =
-            Pattern.compile("^/api/studyhalls/[^/]+(/(operating-hours|images|amenities|programs|floors|status|submit)(/.*)?)?$");
+            Pattern.compile("^/api/studyhalls/[^/]+(/(operating-hours|images|amenities|programs|space-type|floors|status|submit)(/.*)?)?$");
 
     private final InchargeRepository inchargeRepository;
     private final SeatRepository seatRepository;

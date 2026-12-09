@@ -50,4 +50,7 @@ public interface StudyHallManagementService {
     StudyHallDetailResponse addPrograms(Long vendorId, Long studyHallId, Set<Long> programIds);
 
     StudyHallDetailResponse removeProgram(Long vendorId, Long studyHallId, Long programId);
+
+    /** Sets the kind of space (an active category) and tags the hall into it, untagging the previous pick. */
+    StudyHallDetailResponse setSpaceType(Long vendorId, Long studyHallId, Long categoryId);
 }

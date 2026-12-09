@@ -14,6 +14,7 @@ import com.spacz.studyhall.dto.hall.StudyHallDetailResponse;
 import com.spacz.studyhall.dto.hall.StudyHallSummaryResponse;
 import com.spacz.studyhall.dto.hall.UpdateStudyHallRequest;
 import com.spacz.studyhall.entity.Amenity;
+import com.spacz.studyhall.entity.Category;
 import com.spacz.studyhall.entity.OperatingHours;
 import com.spacz.studyhall.entity.Program;
 import com.spacz.studyhall.entity.Seat;
@@ -27,6 +28,7 @@ import com.spacz.studyhall.exception.BusinessRuleException;
 import com.spacz.studyhall.exception.ResourceNotFoundException;
 import com.spacz.studyhall.repository.AmenityRepository;
 import com.spacz.studyhall.repository.BookingRepository;
+import com.spacz.studyhall.repository.CategoryRepository;
 import com.spacz.studyhall.repository.ProgramRepository;
 import com.spacz.studyhall.repository.SeatRepository;
 import com.spacz.studyhall.repository.StudyHallRepository;
@@ -66,6 +68,7 @@ public class StudyHallManagementServiceImpl implements StudyHallManagementServic
     private final BookingRepository bookingRepository;
     private final AmenityRepository amenityRepository;
     private final ProgramRepository programRepository;
+    private final CategoryRepository categoryRepository;
     private final HallViewAssembler assembler;
     private final HallImageService hallImageService;
     private final StudyHallProperties properties;
@@ -320,6 +323,22 @@ public class StudyHallManagementServiceImpl implements StudyHallManagementServic
         if (!hall.getPrograms().removeIf(p -> p.getId().equals(programId))) {
             throw new ResourceNotFoundException("Program " + programId + " is not assigned to this study hall");
         }
+        return assembler.detail(studyHallRepository.saveAndFlush(hall));
+    }
+
+    @Override
+    @Transactional
+    public StudyHallDetailResponse setSpaceType(Long vendorId, Long studyHallId, Long categoryId) {
+        StudyHall hall = vendorAccess.writableHall(vendorId, studyHallId);
+        Category category = categoryRepository.findById(categoryId)
+                .filter(Category::isActive)
+                .orElseThrow(() -> new ResourceNotFoundException("Unknown or inactive category: " + categoryId));
+        Category previous = hall.getSpaceCategory();
+        if (previous != null && !previous.getId().equals(category.getId())) {
+            previous.getHalls().remove(hall);
+        }
+        category.getHalls().add(hall);
+        hall.setSpaceCategory(category);
         return assembler.detail(studyHallRepository.saveAndFlush(hall));
     }
 
