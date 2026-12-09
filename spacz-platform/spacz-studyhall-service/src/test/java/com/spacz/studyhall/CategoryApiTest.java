@@ -126,9 +126,9 @@ class CategoryApiTest extends ApiTestSupport {
 
     @Test
     void partnerPicksTheKindOfSpace() throws Exception {
-        long hall = liveHall(9201, "Pick Kind Hall");
-        String owner = TestTokens.bearer(9201, "VENDOR");
-        String stranger = TestTokens.bearer(9202, "VENDOR");
+        long hall = liveHall(93_201, "Pick Kind Hall");
+        String owner = TestTokens.bearer(93_201, "VENDOR");
+        String stranger = TestTokens.bearer(93_202, "VENDOR");
         long library = id(send(post("/api/categories"), ADMIN, "{\"name\":\"Kind Library\"}").andExpect(status().isCreated()), "id");
         long room = id(send(post("/api/categories"), ADMIN, "{\"name\":\"Kind Reading Room\"}").andExpect(status().isCreated()), "id");
         long hidden = id(send(post("/api/categories"), ADMIN, "{\"name\":\"Kind Hidden\",\"active\":false}")
