@@ -45,6 +45,18 @@ public class UserServiceClient extends BaseServiceClient {
                 .body(USER_LIST));
     }
 
+    /**
+     * One live student account by SPACZ ID. 422 INVALID_SPACZ_ID / 404 from user-service are passed on as
+     * {@link com.spacz.studyhall.exception.SpaczException}s with the same status and code.
+     */
+    public UserSummaryDto findBySpaczId(String spaczId) {
+        return execute(() -> restClient.get()
+                .uri(uri -> uri.path("/internal/users/by-spacz-id").queryParam("spaczId", spaczId).build())
+                .retrieve()
+                .onStatus(HttpStatusCode::isError, errorHandler())
+                .body(UserSummaryDto.class));
+    }
+
     /** A student's ID proofs (metadata). Callers must have checked the requester may see them. */
     public List<UserDocumentDto> findDocuments(Long userId) {
         return execute(() -> restClient.get()

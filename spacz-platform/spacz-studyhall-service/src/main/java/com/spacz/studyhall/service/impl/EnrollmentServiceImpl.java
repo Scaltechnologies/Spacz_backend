@@ -199,6 +199,26 @@ public class EnrollmentServiceImpl implements EnrollmentService {
 
     @Override
     @Transactional
+    public void recordTransferredBooking(Booking booking, Long previousUserId) {
+        Long hallId = booking.getStudyHall().getId();
+        enrollmentRepository.findByStudyHallIdAndUserIdAndStatus(hallId, previousUserId, EnrollmentStatus.ACTIVE)
+                .filter(e -> e.getSource() == EnrollmentSource.BOOKING)
+                .ifPresent(previous -> {
+                    List<Booking> others = bookingRepository.findOtherActiveInHall(previousUserId, hallId,
+                            booking.getId(), today());
+                    if (others.isEmpty()) {
+                        previous.finish(EnrollmentStatus.CANCELLED);
+                    } else {
+                        // Still a member through another booking: point at that seat and its end date.
+                        previous.setSeat(others.get(0).getSeat());
+                        previous.setEndDate(others.get(0).getEndDate());
+                    }
+                });
+        recordConfirmedBooking(booking);
+    }
+
+    @Override
+    @Transactional
     public int completeEnded(int batchSize) {
         List<Enrollment> ended = enrollmentRepository.findEnded(today(), PageRequest.of(0, batchSize));
         ended.forEach(enrollment -> {

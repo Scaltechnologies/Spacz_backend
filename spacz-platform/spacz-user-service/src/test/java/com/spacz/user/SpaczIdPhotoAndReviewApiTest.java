@@ -104,6 +104,35 @@ class SpaczIdPhotoAndReviewApiTest {
         // Other services get it in the summary.
         mvc.perform(get("/internal/users").param("ids", String.valueOf(userId)).header(KEY, TestTokens.INTERNAL_KEY))
                 .andExpect(jsonPath("$[0].spaczId").value(spaczId));
+
+        // Service-to-service lookup by SPACZ ID (membership transfer recipients): internal key only.
+        mvc.perform(get("/internal/users/by-spacz-id").param("spaczId", " " + spaczId.toLowerCase() + " ")
+                        .header(KEY, TestTokens.INTERNAL_KEY))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.userId").value(userId))
+                .andExpect(jsonPath("$.spaczId").value(spaczId));
+        mvc.perform(get("/internal/users/by-spacz-id").param("spaczId", spaczId)
+                        .header(HttpHeaders.AUTHORIZATION, TestTokens.bearer(900, "VENDOR")))
+                .andExpect(status().is4xxClientError());
+        mvc.perform(get("/internal/users/by-spacz-id").param("spaczId", "not-an-id").header(KEY, TestTokens.INTERNAL_KEY))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.error").value("INVALID_SPACZ_ID"));
+        mvc.perform(get("/internal/users/by-spacz-id").param("spaczId", "SPZ0000000").header(KEY, TestTokens.INTERNAL_KEY))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void deletedAccountsCannotBeFoundBySpaczIdInternally() throws Exception {
+        long userId = createProfile("Gone", "+919812340000");
+        String spaczId = com.fasterxml.jackson.databind.json.JsonMapper.builder().build().readTree(
+                mvc.perform(get("/internal/users").param("ids", String.valueOf(userId)).header(KEY, TestTokens.INTERNAL_KEY))
+                        .andReturn().getResponse().getContentAsString()).get(0).path("spaczId").asText();
+        mvc.perform(get("/internal/users/by-spacz-id").param("spaczId", spaczId).header(KEY, TestTokens.INTERNAL_KEY))
+                .andExpect(status().isOk());
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/internal/users/{id}", userId)
+                .header(KEY, TestTokens.INTERNAL_KEY)).andExpect(status().isNoContent());
+        mvc.perform(get("/internal/users/by-spacz-id").param("spaczId", spaczId).header(KEY, TestTokens.INTERNAL_KEY))
+                .andExpect(status().isNotFound());
     }
 
     @Test

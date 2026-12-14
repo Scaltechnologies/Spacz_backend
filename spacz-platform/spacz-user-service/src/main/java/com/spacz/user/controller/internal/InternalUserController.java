@@ -70,6 +70,13 @@ public class InternalUserController {
         return profileService.getSummaries(ids);
     }
 
+    @GetMapping("/by-spacz-id")
+    @Operation(summary = "One student by SPACZ ID (studyhall-service: membership transfer recipients)",
+            description = "422 INVALID_SPACZ_ID for malformed input; 404 when no live account has that ID.")
+    public UserSummaryResponse bySpaczId(@RequestParam @Size(max = 20) String spaczId) {
+        return profileService.findSummaryBySpaczId(spaczId);
+    }
+
     @GetMapping("/{userId}/programs")
     @Operation(summary = "A student's exam / course choices (admin-service)")
     public List<UserProgramResponse> programs(@PathVariable Long userId) {

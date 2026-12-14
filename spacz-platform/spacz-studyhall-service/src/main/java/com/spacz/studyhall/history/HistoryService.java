@@ -123,7 +123,20 @@ public class HistoryService {
         if (!allowed) {
             throw new ResourceNotFoundException("Booking", bookingId);
         }
-        return timeline(booking);
+        BookingHistory full = timeline(booking);
+        if (!caller.isUser()) {
+            return full;
+        }
+        // A booking can change hands (membership transfer): a student sees only the payments and ledger rows
+        // that are their own, never the previous holder's.
+        Set<Long> ownPayments = new java.util.HashSet<>(paymentRepository
+                .findByBookingIdOrderByCreatedAtDescIdDesc(booking.getId()).stream()
+                .filter(p -> caller.userId().equals(p.getUserId()))
+                .map(com.spacz.studyhall.payment.entity.Payment::getId).toList());
+        return new BookingHistory(full.bookingId(), full.bookingReference(), full.currentStatus(), full.totalPrice(),
+                full.statusHistory(),
+                full.payments().stream().filter(p -> ownPayments.contains(p.paymentId())).toList(),
+                full.transactions().stream().filter(t -> caller.userId().equals(t.userId())).toList());
     }
 
     public BookingHistory bookingHistoryForAdmin(Long bookingId) {

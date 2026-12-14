@@ -43,7 +43,8 @@ public class Booking {
     @Column(name = "booking_reference", nullable = false, unique = true, length = 20, updatable = false)
     private String bookingReference;
 
-    @Column(name = "user_id", nullable = false, updatable = false)
+    /** The current holder. Changes only through an approved membership transfer ({@link #transferTo}). */
+    @Column(name = "user_id", nullable = false)
     private Long userId;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
@@ -255,6 +256,27 @@ public class Booking {
         cancelledAt = now;
         cancellationReason = reason;
         holdExpiresAt = null;
+    }
+
+    /** Can this booking be handed to another student? Confirmed (paid) and not yet ended. */
+    public boolean isTransferable(LocalDate today) {
+        return status == BookingStatus.CONFIRMED && !endDate.isBefore(today);
+    }
+
+    /**
+     * Hands the booking to another student (an approved membership transfer). Only the holder changes: seat,
+     * dates, plan, prices and payment records stay exactly as they were. Caller holds the booking row lock and
+     * has checked the request.
+     */
+    public void transferTo(Long newUserId, LocalDate today) {
+        if (!isTransferable(today)) {
+            throw new BusinessRuleException("TRANSFER_NOT_ELIGIBLE",
+                    "Only a confirmed booking that has not ended can be transferred (current: " + status + ")");
+        }
+        if (newUserId == null || newUserId.equals(userId)) {
+            throw new BusinessRuleException("INVALID_TRANSFER_RECIPIENT", "The booking already belongs to this student");
+        }
+        userId = newUserId;
     }
 
     public void expire() {

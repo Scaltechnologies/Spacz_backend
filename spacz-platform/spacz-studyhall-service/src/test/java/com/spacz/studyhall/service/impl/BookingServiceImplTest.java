@@ -74,6 +74,8 @@ class BookingServiceImplTest {
     private ApplicationEventPublisher events;
     @Mock
     private AdminServiceClient adminServiceClient;
+    @Mock
+    private com.spacz.studyhall.transfer.BookingTransferRepository transferRepository;
 
     private StudyHall hall;
     private Block block;
@@ -92,7 +94,7 @@ class BookingServiceImplTest {
         return new BookingServiceImpl(bookingRepository, seatRepository, programRepository, vendorAccess,
                 enrollmentService, userServiceClient, new BookingMapper(), properties, events,
                 Clock.fixed(NOW, ZoneOffset.UTC), new BookingPricing(adminServiceClient, bookingRepository,
-                new PricingProperties(BigDecimal.ZERO, BigDecimal.ZERO)));
+                new PricingProperties(BigDecimal.ZERO, BigDecimal.ZERO)), transferRepository);
     }
 
     private void seatIsFree() {
