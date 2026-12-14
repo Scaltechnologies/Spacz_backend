@@ -29,6 +29,14 @@ public interface EnrollmentService {
     /** A confirmed booking makes (or extends) the student's membership of that hall. Runs in the caller's transaction. */
     void recordConfirmedBooking(Booking booking);
 
+    /**
+     * After an approved membership transfer (the booking's holder is already the recipient): the recipient gets
+     * (or extends) a membership of the hall like any confirmed booking, and the previous holder's booking-made
+     * membership ends unless another of their confirmed bookings in the hall keeps it going. Walk-in memberships
+     * the hall added by hand are never touched. Runs in the caller's transaction.
+     */
+    void recordTransferredBooking(Booking booking, Long previousUserId);
+
     /** ACTIVE memberships whose end date has passed → COMPLETED. */
     int completeEnded(int batchSize);
 }

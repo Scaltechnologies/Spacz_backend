@@ -200,6 +200,20 @@ public class UserProfileServiceImpl implements UserProfileService {
                 digits.length() >= 4 ? digits.substring(digits.length() - 4) : null);
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public UserSummaryResponse findSummaryBySpaczId(String spaczId) {
+        String canonical = SpaczIds.normalize(spaczId);
+        if (canonical == null) {
+            throw new BusinessRuleException("INVALID_SPACZ_ID",
+                    "That is not a valid SPACZ ID. It looks like SPZ followed by 7 letters/numbers, e.g. SPZ4K7QX2M.");
+        }
+        return profileRepository.findBySpaczId(canonical)
+                .filter(p -> !AccountErasureServiceImpl.isErased(p))
+                .map(mapper::toSummary)
+                .orElseThrow(() -> new ResourceNotFoundException("No student has the SPACZ ID " + canonical));
+    }
+
     private byte[] readImage(MultipartFile file) {
         if (file == null || file.isEmpty()) {
             throw new BusinessRuleException("EMPTY_FILE", "Please choose an image to upload");

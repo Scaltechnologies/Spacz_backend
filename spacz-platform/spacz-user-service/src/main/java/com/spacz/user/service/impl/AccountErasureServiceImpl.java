@@ -24,6 +24,12 @@ public class AccountErasureServiceImpl implements AccountErasureService {
     static final String ERASED_FIRST_NAME = "Deleted";
     static final String ERASED_LAST_NAME = "User";
 
+    /** A profile whose personal data was erased (the account was deleted); it keeps its row and SPACZ ID. */
+    public static boolean isErased(com.spacz.user.entity.UserProfile p) {
+        return ERASED_FIRST_NAME.equals(p.getFirstName()) && ERASED_LAST_NAME.equals(p.getLastName())
+                && p.getEmail() == null && p.getPhone() == null;
+    }
+
     private final UserProfileRepository profileRepository;
     private final UserDocumentRepository documentRepository;
     private final UserProgramRepository programRepository;

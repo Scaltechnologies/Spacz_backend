@@ -2,11 +2,13 @@ package com.spacz.studyhall.repository;
 
 import com.spacz.studyhall.entity.Booking;
 import com.spacz.studyhall.entity.BookingStatus;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -89,6 +91,20 @@ public interface BookingRepository extends JpaRepository<Booking, Long>, JpaSpec
     @EntityGraph(attributePaths = {"studyHall", "seat", "program"})
     @Query("select b from Booking b where b.id = :id")
     Optional<Booking> findDetailed(@Param("id") Long id);
+
+    /** Row-locks the booking (SELECT ... FOR UPDATE): membership transfers queue here. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select b from Booking b where b.id = :id")
+    Optional<Booking> findByIdForUpdate(@Param("id") Long id);
+
+    /** Does the user hold another confirmed booking in this hall that has not ended (other than {@code excludeId})? */
+    @Query("""
+            select b from Booking b
+            where b.userId = :userId and b.studyHall.id = :hallId and b.id <> :excludeId
+              and b.status = com.spacz.studyhall.entity.BookingStatus.CONFIRMED and b.endDate >= :today
+            order by b.endDate desc""")
+    List<Booking> findOtherActiveInHall(@Param("userId") Long userId, @Param("hallId") Long studyHallId,
+                                        @Param("excludeId") Long excludeId, @Param("today") LocalDate today);
 
     @EntityGraph(attributePaths = {"studyHall", "seat", "program"})
     Page<Booking> findByUserId(Long userId, Pageable pageable);

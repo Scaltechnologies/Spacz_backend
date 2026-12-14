@@ -37,6 +37,13 @@ public interface UserProfileService {
     /** Partner-side lookup of a student by SPACZ ID; minimal details only. 404 when no such ID. */
     TenantLookupResponse lookupBySpaczId(String spaczId);
 
+    /**
+     * Internal (service-to-service) lookup of a student by SPACZ ID, e.g. to verify the recipient of a membership
+     * transfer. 422 INVALID_SPACZ_ID for malformed input; 404 when no live account has that ID (erased accounts
+     * keep their code but count as not found).
+     */
+    UserSummaryResponse findSummaryBySpaczId(String spaczId);
+
     record CreationResult(UserProfileResponse profile, boolean created) {
     }
 }

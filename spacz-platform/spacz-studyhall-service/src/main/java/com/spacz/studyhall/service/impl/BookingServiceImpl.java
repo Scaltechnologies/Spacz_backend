@@ -35,6 +35,11 @@ import com.spacz.studyhall.service.BookingService;
 import com.spacz.studyhall.service.EnrollmentService;
 import com.spacz.studyhall.service.support.PageableSupport;
 import com.spacz.studyhall.service.support.PriceBreakdown;
+import com.spacz.studyhall.transfer.BookingTransfer;
+import com.spacz.studyhall.transfer.BookingTransferRepository;
+import com.spacz.studyhall.transfer.BookingTransferService;
+import com.spacz.studyhall.transfer.TransferStatus;
+import com.spacz.studyhall.transfer.TransferViews.OwnershipChange;
 import com.spacz.studyhall.service.support.VendorAccess;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -85,6 +90,7 @@ public class BookingServiceImpl implements BookingService {
     private final ApplicationEventPublisher events;
     private final Clock clock;
     private final BookingPricing pricing;
+    private final BookingTransferRepository transferRepository;
 
     /** Field-injected (not a constructor argument) so unit tests can build the service positionally. */
     @PersistenceContext
@@ -479,6 +485,10 @@ public class BookingServiceImpl implements BookingService {
     @Transactional
     public BookingResponse cancel(Long userId, Long bookingId, String reason) {
         Booking booking = ownBooking(userId, bookingId);
+        if (transferRepository.existsByBookingIdAndStatus(bookingId, TransferStatus.PENDING)) {
+            throw new ConflictException("TRANSFER_PENDING",
+                    "This booking has a transfer request waiting for the hall. Cancel the transfer request first.");
+        }
         BookingStatus previous = booking.getStatus();
         String cleanReason = reason == null || reason.isBlank() ? null : reason.trim();
         booking.cancel(cleanReason, clock.instant(), today());
@@ -550,10 +560,19 @@ public class BookingServiceImpl implements BookingService {
         Page<Booking> page = bookingRepository.findAll(spec, PageableSupport.restrictSort(pageable, SORTABLE, DEFAULT_SORT));
         Map<Long, UserSummaryDto> students = lookupStudents(page.getContent().stream().map(Booking::getUserId)
                 .collect(Collectors.toSet()));
+        // Transfer record of the page's bookings in one query: ownership chains and waiting requests.
+        List<Long> ids = page.getContent().stream().map(Booking::getId).toList();
+        List<BookingTransfer> transfers = ids.isEmpty() ? List.of()
+                : transferRepository.findForBookings(ids, List.of(TransferStatus.APPROVED, TransferStatus.PENDING));
+        Map<Long, List<BookingTransfer>> byBooking = transfers.stream()
+                .collect(Collectors.groupingBy(t -> t.getBooking().getId()));
         return PageResponse.from(page, booking -> {
             UserSummaryDto s = students.get(booking.getUserId());
+            List<BookingTransfer> own = byBooking.getOrDefault(booking.getId(), List.of());
+            List<OwnershipChange> chain = BookingTransferService.chain(own);
             return new VendorBookingResponse(mapper.toResponse(booking), s == null ? null
-                    : StudentInfo.of(s, fullName(s)));
+                    : StudentInfo.of(s, fullName(s)), !chain.isEmpty(),
+                    own.stream().anyMatch(BookingTransfer::isPending), chain);
         });
     }
 

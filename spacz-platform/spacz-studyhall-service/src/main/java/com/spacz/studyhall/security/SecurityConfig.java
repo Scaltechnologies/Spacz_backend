@@ -84,6 +84,10 @@ public class SecurityConfig {
                         .requestMatchers(LEGACY_PARTNER_API).hasRole("VENDOR")
                         .requestMatchers(HttpMethod.GET, "/api/vendors/me/studyhalls", "/api/vendors/me/bookings",
                                 "/api/vendors/me/students").hasAnyRole("VENDOR", "INCHARGE")
+                        // Membership transfer requests: the owner and incharges (each request is checked against
+                        // the incharge's halls / floors in the service).
+                        .requestMatchers("/api/vendors/me/transfers", "/api/vendors/me/transfers/**",
+                                "/api/vendors/me/bookings/*/transfers").hasAnyRole("VENDOR", "INCHARGE")
                         .requestMatchers("/api/incharge", "/api/incharge/**").hasRole("INCHARGE")
                         .requestMatchers("/api/vendors", "/api/vendors/**").hasRole("VENDOR")
                         .anyRequest().authenticated())
