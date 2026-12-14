@@ -247,11 +247,15 @@ public class WalletService {
         if (entries.findByWithdrawalIdAndType(w.getId(), WalletEntryType.WITHDRAWAL_REVERSAL).isPresent()) {
             return;
         }
+        // The money was already withdrawable when it was reserved, so it counts as available from the request time
+        // (not "now"): a balance read right after the cancel / reject must see it even if the wall clock was nudged.
+        Instant now = clock.instant();
+        Instant availableAt = w.getRequestedAt() != null && w.getRequestedAt().isBefore(now) ? w.getRequestedAt() : now;
         entries.save(WalletEntry.builder()
                 .vendorId(w.getVendorId())
                 .type(WalletEntryType.WITHDRAWAL_REVERSAL)
                 .amount(w.getAmount())
-                .availableAt(clock.instant())
+                .availableAt(availableAt)
                 .withdrawalId(w.getId())
                 .description(description.length() > 500 ? description.substring(0, 500) : description)
                 .build());

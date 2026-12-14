@@ -53,6 +53,16 @@ jobs:
       - name: Maven verify
         run: chmod +x mvnw && ./mvnw -B -ntp clean verify
 
+      # The images package these tested jars instead of recompiling inside Docker (that in-Docker Maven
+      # build was failing on the runners while this one passed).
+      - name: Upload service jars
+        uses: actions/upload-artifact@v4
+        with:
+          name: service-jars
+          path: spacz-platform/spacz-*-service/target/spacz-*-service.jar
+          if-no-files-found: error
+          retention-days: 1
+
   images:
     name: Image ${{ matrix.service }}
     needs: test
@@ -68,6 +78,19 @@ jobs:
         id: meta
         run: echo "registry=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
 
+      - name: Download service jars
+        uses: actions/download-artifact@v4
+        with:
+          name: service-jars
+          path: service-jars
+
+      - name: Stage jar for the image
+        run: |
+          jar="service-jars/spacz-${{ matrix.service }}/target/spacz-${{ matrix.service }}.jar"
+          test -f "$jar" || { echo "::error::Missing $jar"; ls -R service-jars; exit 1; }
+          mkdir -p "spacz-platform/spacz-${{ matrix.service }}/ci-jar"
+          cp "$jar" "spacz-platform/spacz-${{ matrix.service }}/ci-jar/"
+
       - uses: docker/setup-buildx-action@v4
 
       - uses: docker/login-action@v4
@@ -79,6 +102,8 @@ jobs:
       - uses: docker/build-push-action@v7
         with:
           context: spacz-platform/spacz-${{ matrix.service }}
+          build-args: |
+            JAR_SOURCE=prebuilt
           push: true
           tags: |
             ${{ steps.meta.outputs.registry }}/spacz-${{ matrix.service }}:${{ github.sha }}
