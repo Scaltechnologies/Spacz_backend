@@ -46,12 +46,17 @@ spacz:
     max-devices-per-user: 10
     cleanup-cron: "0 30 3 * * *"
   push:
+    # The Firebase key is normally uploaded by an admin in the admin panel (System → Firebase) and fetched
+    # from admin-service; changes apply within this TTL, without a restart.
+    config-cache-ttl: ${FIREBASE_CONFIG_CACHE_TTL:60s}
     fcm:
-      # Firebase service-account JSON for the SPACZ Firebase project, either base64-encoded
-      # (FCM_CREDENTIALS_BASE64, easiest in .env) or as a file path. Both empty = push disabled
+      # Fallback only, used while nothing is saved in the admin panel: the SPACZ Firebase service-account
+      # JSON, base64-encoded (FCM_CREDENTIALS_BASE64) or as a file path. With neither, push is disabled
       # (logged only); in-app notifications keep working.
       credentials-base64: ${FCM_CREDENTIALS_BASE64:}
       credentials-file: ${FCM_CREDENTIALS_FILE:}
+  clients:
+    admin-service-url: ${ADMIN_SERVICE_URL:http://localhost:8084}
 
 management:
   endpoints:
