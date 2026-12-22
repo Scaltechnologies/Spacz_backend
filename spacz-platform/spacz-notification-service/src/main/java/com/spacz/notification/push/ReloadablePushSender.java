@@ -6,6 +6,7 @@ import com.google.firebase.FirebaseApp;
 import com.google.firebase.FirebaseOptions;
 import com.google.firebase.messaging.FirebaseMessaging;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.io.ByteArrayInputStream;
@@ -41,6 +42,7 @@ public class ReloadablePushSender implements PushSender {
     private String activeFingerprint;
     private String source = PushCredentials.NONE;
 
+    @Autowired
     public ReloadablePushSender(PushCredentialsSource credentialsSource) {
         this(credentialsSource, ReloadablePushSender::buildFcm);
     }
