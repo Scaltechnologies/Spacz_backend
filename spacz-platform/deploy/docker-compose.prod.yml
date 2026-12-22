@@ -111,6 +111,9 @@ services:
       OTP_SMS_PROVIDER: ${OTP_SMS_PROVIDER:-log}
       OTP_EXPOSE_CODE: ${OTP_EXPOSE_CODE:-false}
       OTP_DEFAULT_COUNTRY_CODE: ${OTP_DEFAULT_COUNTRY_CODE:-+91}
+      # Firebase Phone Auth (OTP login, forgot PIN). Normally set in the admin panel (System > Firebase);
+      # this project ID is only a fallback while nothing is saved there.
+      FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID:-}
       # TEMPORARY default admin (created on start if missing). Change the password in the console, then remove these.
       BOOTSTRAP_ADMIN_EMAIL: spacz@admin.com
       BOOTSTRAP_ADMIN_PASSWORD: "123456"
@@ -156,7 +159,9 @@ services:
       DB_URL: jdbc:postgresql://postgres:5432/spacz_notification
       DB_USERNAME: spacz_notification
       DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD}
-      # SPACZ Firebase service-account JSON, base64-encoded. Empty = push disabled, in-app still works.
+      # The Firebase key is normally uploaded in the admin panel (System > Firebase) and read from admin-service.
+      ADMIN_SERVICE_URL: http://admin-service:8084
+      # Fallback only, while nothing is saved in the admin panel: service-account JSON, base64. Empty = no fallback.
       FCM_CREDENTIALS_BASE64: ${FCM_CREDENTIALS_BASE64:-}
     depends_on:
       postgres:

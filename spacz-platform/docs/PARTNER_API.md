@@ -51,7 +51,12 @@ The owner, property, block, seat, amenity and image paths and JSON stayed the sa
 
 | Method | Path | Access | Purpose | Body |
 |---|---|---|---|---|
-| POST | `/api/auth/otp/request` | Public | Send a one-time code to a phone. Not usable until SMS is connected. | `phone*` |
+| POST | `/api/auth/pin/register` | Public | Create a partner account with a 4-digit PIN and log in. | `accountType*` (`"VENDOR"`), `name*`, `phone` and/or `email`, `pin*`, `businessName`, `city` |
+| POST | `/api/auth/pin/login` | Public | Log in with phone or email and the PIN (owners and incharges). | `identifier*`, `pin*` |
+| POST | `/api/auth/pin/forgot` | Public | **Forgot PIN**: verify the phone with a Firebase OTP in the app, then set a new PIN. Logs in. Incharges get `403 PIN_RESET_BY_OWNER`. See [FIREBASE.md](FIREBASE.md) §2. | `idToken*`, `newPin*`, `accountType` (`"VENDOR"`) |
+| GET | `/api/auth/firebase/config` | Public | Firebase config for the app; `phoneAuthEnabled` says whether Forgot PIN / OTP login are available. | |
+| POST | `/api/auth/otp/firebase` | Public | Log in or sign up with a Firebase phone OTP. A new number returns `422 REGISTRATION_REQUIRED`; repeat with `role`. | `idToken*`, `role` (`"VENDOR"`), `businessName`, `contactName`, `city` |
+| POST | `/api/auth/otp/request` | Public | Send a one-time code to a phone. Not usable until SMS is connected: use Firebase instead. | `phone*` |
 | POST | `/api/auth/otp/verify` | Public | Check the code. A new number returns `422 REGISTRATION_REQUIRED`; repeat with the same code and `role`. | `phone*`, `code*`, `role` (`"VENDOR"`), `businessName`, `contactName`, `city` |
 | POST | `/api/auth/register/vendor` | Public | Create a vendor account with email and password. Use this for testing. | `email*`, `password*`, `businessName*`, `contactName*`, `phone*`, `city` |
 | POST | `/api/auth/login` | Public | Log in with email or phone and a password. | `email*`, `password*` |

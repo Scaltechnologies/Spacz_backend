@@ -54,9 +54,10 @@ public class SecurityConfig {
                         .requestMatchers(DOCS_AND_HEALTH).permitAll()
                         .requestMatchers(HttpMethod.POST,
                                 "/api/auth/register", "/api/auth/register/user", "/api/auth/register/vendor",
-                                "/api/auth/otp/request", "/api/auth/otp/verify",
+                                "/api/auth/otp/request", "/api/auth/otp/verify", "/api/auth/otp/firebase",
                                 "/api/auth/login", "/api/auth/refresh", "/api/auth/logout",
-                                "/api/auth/pin/register", "/api/auth/pin/login").permitAll()
+                                "/api/auth/pin/register", "/api/auth/pin/login", "/api/auth/pin/forgot").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/auth/firebase/config").permitAll()
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(oauth -> oauth
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(new JwtClaimsConverter()))

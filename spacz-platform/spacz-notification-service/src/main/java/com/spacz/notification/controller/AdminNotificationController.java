@@ -64,6 +64,6 @@ public class AdminNotificationController {
         for (Role role : Role.values()) {
             devices.put(role.name(), deviceTokenRepository.countByRole(role));
         }
-        return new PushStatusResponse(pushSender.provider(), devices);
+        return new PushStatusResponse(pushSender.provider(), devices, pushSender.projectId(), pushSender.credentialsSource());
     }
 }
