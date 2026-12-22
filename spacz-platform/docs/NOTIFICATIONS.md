@@ -156,12 +156,15 @@ Without credentials the service runs with push **disabled**: everything goes to 
 notification's push status is `DISABLED`.
 
 1. Firebase console → SPACZ project → Project settings → Service accounts → **Generate new private key**.
-2. Turn the JSON file into one line of base64. On the VPS: `base64 -w0 spacz-firebase-key.json`.
-   On Windows PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes("spacz-firebase-key.json"))`.
-3. Put it in `/opt/spacz/.env` as `FCM_CREDENTIALS_BASE64=<that line>`, then redeploy
-   (`bash /opt/spacz/deploy/deploy.sh`). Delete the JSON file afterwards.
-4. Check: `GET /api/notifications/admin/push-status` → `"provider": "FCM"`. The service log also
-   prints the Firebase project ID at startup, and an error if it looks like a Strike project.
+2. Admin panel → **System → Firebase**: enter the project ID, upload the JSON file, keep **Push notifications**
+   on, and save. The key is stored encrypted and applies within a minute, without a restart or redeploy.
+   Delete the downloaded file afterwards. Full setup, including phone OTP: [FIREBASE.md](FIREBASE.md).
+3. Check: the panel's push status card, or `GET /api/notifications/admin/push-status` →
+   `"provider": "FCM"`, `"credentialsSource": "ADMIN_PANEL"`. The service log prints the Firebase project, and an
+   error if it looks like a Strike project.
+
+Fallback for developers: while nothing is saved in the admin panel, `FCM_CREDENTIALS_BASE64` (base64 of the
+JSON, in `/opt/spacz/.env`) is used.
 
 ---
 

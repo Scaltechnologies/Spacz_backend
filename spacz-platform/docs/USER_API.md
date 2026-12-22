@@ -71,7 +71,12 @@ Route the user by `user.role`, which is `USER` here.
 | POST | `/api/auth/register/user` | Public | Create a student account and log in. | `email*`, `password*`, `firstName*`, `lastName`, `phone`, `city` |
 | POST | `/api/auth/register` | Public | Same sign-up with an explicit role. | `role*` (`"USER"`), `email*`, `password*`, `firstName`, `lastName`, `phone`, `city` |
 | POST | `/api/auth/login` | Public | Log in with email or phone and a password. | `email*`, `password*` |
-| POST | `/api/auth/otp/request` | Public | Send a one-time code to a phone. Not usable until SMS is connected. | `phone*` |
+| POST | `/api/auth/pin/register` | Public | Create a student account with a 4-digit PIN and log in. | `accountType*` (`"USER"`), `name*`, `phone` and/or `email`, `pin*` |
+| POST | `/api/auth/pin/login` | Public | Log in with phone or email and the PIN. | `identifier*`, `pin*` |
+| POST | `/api/auth/pin/forgot` | Public | **Forgot PIN**: verify the phone with a Firebase OTP in the app, then set a new PIN. Logs in. See [FIREBASE.md](FIREBASE.md) §2. | `idToken*`, `newPin*`, `accountType` (`"USER"`) |
+| GET | `/api/auth/firebase/config` | Public | Firebase config for the app; `phoneAuthEnabled` says whether Forgot PIN / OTP login are available. | |
+| POST | `/api/auth/otp/firebase` | Public | Log in or sign up with a Firebase phone OTP. A new number returns `422 REGISTRATION_REQUIRED`; repeat with `role` and `firstName`. | `idToken*`, `role` (`"USER"`), `firstName`, `lastName`, `city` |
+| POST | `/api/auth/otp/request` | Public | Send a one-time code to a phone. Not usable until SMS is connected: use Firebase instead. | `phone*` |
 | POST | `/api/auth/otp/verify` | Public | Check the code. A new number returns `422 REGISTRATION_REQUIRED`; repeat with the same code, `role` and `firstName`. | `phone*`, `code*`, `role` (`"USER"`), `firstName`, `lastName`, `city` |
 | POST | `/api/auth/refresh` | Public | Swap a refresh token for a new token pair. | `refreshToken*` |
 | POST | `/api/auth/logout` | Public | Revoke a refresh token. Returns `204`. | `refreshToken*` |

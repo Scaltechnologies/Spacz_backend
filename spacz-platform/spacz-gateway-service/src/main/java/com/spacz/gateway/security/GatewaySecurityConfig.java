@@ -62,8 +62,10 @@ public class GatewaySecurityConfig {
                         .pathMatchers(HttpMethod.POST, "/api/payments/webhook").permitAll()
                         .pathMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/register/user",
                                 "/api/auth/register/vendor", "/api/auth/login", "/api/auth/refresh", "/api/auth/logout",
-                                "/api/auth/otp/request", "/api/auth/otp/verify",
-                                "/api/auth/pin/register", "/api/auth/pin/login").permitAll()
+                                "/api/auth/otp/request", "/api/auth/otp/verify", "/api/auth/otp/firebase",
+                                "/api/auth/pin/register", "/api/auth/pin/login", "/api/auth/pin/forgot").permitAll()
+                        // Firebase client config (public values) the apps read before anyone signs in.
+                        .pathMatchers(HttpMethod.GET, "/api/auth/firebase/config").permitAll()
                         // Incharges (owner's staff) reach the owner's operational routes; studyhall-service limits them
                         // further to their assigned halls / floors. Everything else under /api/vendors stays owner-only
                         // (profile, KYC, transactions, wallet, withdrawals, incharge management).

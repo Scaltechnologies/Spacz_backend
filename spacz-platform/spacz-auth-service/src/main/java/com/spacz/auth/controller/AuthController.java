@@ -4,6 +4,9 @@ import com.spacz.auth.config.OpenApiConfig;
 import com.spacz.auth.dto.AccountResponse;
 import com.spacz.auth.dto.AuthResponse;
 import com.spacz.auth.dto.ChangePasswordRequest;
+import com.spacz.auth.dto.FirebaseClientConfigResponse;
+import com.spacz.auth.dto.FirebaseLoginRequest;
+import com.spacz.auth.dto.ForgotPinRequest;
 import com.spacz.auth.dto.LoginRequest;
 import com.spacz.auth.dto.OtpRequest;
 import com.spacz.auth.dto.OtpRequestResponse;
@@ -19,6 +22,8 @@ import com.spacz.auth.exception.ApiError;
 import com.spacz.auth.security.AuthenticatedUser;
 import com.spacz.auth.service.AuthService;
 import com.spacz.auth.service.OtpService;
+import com.spacz.auth.service.firebase.FirebaseConfigClient;
+import com.spacz.auth.service.impl.PinResetService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -47,6 +52,8 @@ public class AuthController {
 
     private final AuthService authService;
     private final OtpService otpService;
+    private final PinResetService pinResetService;
+    private final FirebaseConfigClient firebaseConfigClient;
 
     @PostMapping("/register")
     @ResponseStatus(HttpStatus.CREATED)
@@ -97,6 +104,38 @@ public class AuthController {
     @ApiResponse(responseCode = "422", description = "REGISTRATION_REQUIRED: resend with role (and firstName for USER)", content = @Content(schema = @Schema(implementation = ApiError.class)))
     public AuthResponse verifyOtp(@Valid @RequestBody OtpVerifyRequest request) {
         return otpService.verify(request);
+    }
+
+    @PostMapping("/otp/firebase")
+    @Operation(summary = "Log in or register with a phone number verified by Firebase Phone Auth",
+            description = "Send the Firebase ID token the app receives after the user enters the SMS code. "
+                    + "The phone must have been verified in the last 10 minutes.")
+    @ApiResponse(responseCode = "401", description = "Firebase token invalid, stale, or without a phone number", content = @Content(schema = @Schema(implementation = ApiError.class)))
+    @ApiResponse(responseCode = "422", description = "REGISTRATION_REQUIRED: resend with role (and firstName for USER)", content = @Content(schema = @Schema(implementation = ApiError.class)))
+    @ApiResponse(responseCode = "503", description = "FIREBASE_NOT_CONFIGURED, or Google's keys could not be fetched", content = @Content(schema = @Schema(implementation = ApiError.class)))
+    public AuthResponse verifyFirebase(@Valid @RequestBody FirebaseLoginRequest request) {
+        return otpService.verifyFirebase(request);
+    }
+
+    @GetMapping("/firebase/config")
+    @Operation(summary = "Firebase client config for the apps (public values only)",
+            description = "Read it at app start. `phoneAuthEnabled` says whether OTP login and Forgot PIN are available. "
+                    + "Set by an admin in the admin panel; never contains the service-account key.")
+    public FirebaseClientConfigResponse firebaseConfig() {
+        return FirebaseClientConfigResponse.of(firebaseConfigClient.current());
+    }
+
+    @PostMapping("/pin/forgot")
+    @Operation(summary = "Forgot PIN: set a new PIN after verifying the phone number with a Firebase OTP (students and partners)",
+            description = "1. Verify the account's phone number with the Firebase SDK (SMS OTP). "
+                    + "2. Send its ID token and the new PIN. The old PIN is not needed. The response logs the user in; "
+                    + "other sessions are signed out and a lockout is cleared.")
+    @ApiResponse(responseCode = "401", description = "Firebase token invalid, stale, or without a phone number", content = @Content(schema = @Schema(implementation = ApiError.class)))
+    @ApiResponse(responseCode = "403", description = "PIN_RESET_BY_OWNER (incharge), PIN_RESET_NOT_ALLOWED (admin), ACCOUNT_SUSPENDED or ACCOUNT_DISABLED", content = @Content(schema = @Schema(implementation = ApiError.class)))
+    @ApiResponse(responseCode = "404", description = "ACCOUNT_NOT_FOUND: no account (of the given accountType) uses this number", content = @Content(schema = @Schema(implementation = ApiError.class)))
+    @ApiResponse(responseCode = "503", description = "FIREBASE_NOT_CONFIGURED, or Google's keys could not be fetched", content = @Content(schema = @Schema(implementation = ApiError.class)))
+    public AuthResponse forgotPin(@Valid @RequestBody ForgotPinRequest request) {
+        return pinResetService.resetForgottenPin(request);
     }
 
     @PostMapping("/pin/register")

@@ -57,6 +57,14 @@ spacz:
     sms-provider: ${OTP_SMS_PROVIDER:log}
     # DEVELOPMENT ONLY: returns the code in the /otp/request response. Never enable in production.
     expose-code-in-response: ${OTP_EXPOSE_CODE:false}
+  firebase:
+    # Firebase Phone Auth (OTP login/sign-up and forgot PIN). The project ID normally comes from the admin
+    # panel (System → Firebase); this is only a fallback while nothing is saved there. Blank = off.
+    project-id: ${FIREBASE_PROJECT_ID:}
+    # A Firebase sign-in older than this is refused: the app must verify the phone just before the call.
+    max-auth-age: ${FIREBASE_MAX_AUTH_AGE:10m}
+    # How long the admin panel's settings are cached before they are fetched again.
+    config-cache-ttl: ${FIREBASE_CONFIG_CACHE_TTL:60s}
   clients:
     user-service-url: ${USER_SERVICE_URL:http://localhost:8082}
     studyhall-service-url: ${STUDYHALL_SERVICE_URL:http://localhost:8083}

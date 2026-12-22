@@ -84,6 +84,24 @@ class GatewaySecurityTest {
         client.get().uri("/api/programs").exchange().expectStatus().is5xxServerError();
         client.post().uri("/api/auth/login").header(HttpHeaders.CONTENT_TYPE, "application/json")
                 .bodyValue("{}").exchange().expectStatus().is5xxServerError();
+        // Firebase OTP: login/sign-up, forgot PIN and the client config are reached before anyone signs in.
+        client.post().uri("/api/auth/otp/firebase").header(HttpHeaders.CONTENT_TYPE, "application/json")
+                .bodyValue("{}").exchange().expectStatus().is5xxServerError();
+        client.post().uri("/api/auth/pin/forgot").header(HttpHeaders.CONTENT_TYPE, "application/json")
+                .bodyValue("{}").exchange().expectStatus().is5xxServerError();
+        client.get().uri("/api/auth/firebase/config").exchange().expectStatus().is5xxServerError();
+    }
+
+    @Test
+    void adminFirebaseSettingsNeedAdmin() {
+        client.get().uri("/api/admin/firebase").exchange().expectStatus().isUnauthorized();
+        client.put().uri("/api/admin/firebase").header(HttpHeaders.AUTHORIZATION, TestTokens.bearer(5, "VENDOR"))
+                .header(HttpHeaders.CONTENT_TYPE, "application/json").bodyValue("{}").exchange().expectStatus().isForbidden();
+        // The decrypted key is only for services on the private network, never through the gateway.
+        client.get().uri("/internal/firebase/config").exchange().expectStatus().isUnauthorized();
+        client.get().uri("/internal/firebase/config").header("X-Internal-Api-Key", "guess")
+                .header(HttpHeaders.AUTHORIZATION, TestTokens.bearer(1, "ADMIN")).exchange()
+                .expectStatus().isForbidden();
     }
 
     @Test

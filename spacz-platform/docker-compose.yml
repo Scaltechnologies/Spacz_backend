@@ -132,6 +132,8 @@ services:
       OTP_SMS_PROVIDER: ${OTP_SMS_PROVIDER:-log}
       OTP_EXPOSE_CODE: ${OTP_EXPOSE_CODE:-false}
       OTP_DEFAULT_COUNTRY_CODE: ${OTP_DEFAULT_COUNTRY_CODE:-+91}
+      # Firebase Phone Auth fallback project ID; normally set in the admin panel (System > Firebase).
+      FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID:-}
       BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}
       BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
     ports:
@@ -171,7 +173,8 @@ services:
         condition: service_healthy
 
   # In-app + push notifications for every app. Other services send to it best effort, so nothing
-  # depends on it being up. Push needs FCM_CREDENTIALS_BASE64 (SPACZ Firebase service account).
+  # depends on it being up. Push needs the SPACZ Firebase service-account key, uploaded in the admin
+  # panel (System > Firebase); FCM_CREDENTIALS_BASE64 is a fallback while nothing is saved there.
   notification-service:
     <<: *service-defaults
     build: ./spacz-notification-service
@@ -181,6 +184,7 @@ services:
       DB_URL: jdbc:postgresql://postgres:5432/spacz_notification
       DB_USERNAME: spacz_notification
       DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD}
+      ADMIN_SERVICE_URL: http://admin-service:8084
       FCM_CREDENTIALS_BASE64: ${FCM_CREDENTIALS_BASE64:-}
     ports:
       - "${NOTIFICATION_HOST_PORT:-8085}:8085"
