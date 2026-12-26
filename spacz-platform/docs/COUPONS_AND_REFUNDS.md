@@ -3,7 +3,7 @@
 Both live in studyhall-service (`com.spacz.studyhall.coupon`, `com.spacz.studyhall.refund`) next to the bookings
 and payments they change, so each change commits in one transaction. admin-service passes admin calls through and
 writes the audit log. Tables: Flyway `V24` (hold types), `V25` (coupons), `V26` (refunds),
-`V27` (cancellation and refund rules, offers and coupons together); admin-service `V8` (which offers allow coupons).
+`V27` (cancellation and refund rules, offers and coupons together), `V28` (ask Razorpay before a held seat is released); admin-service `V8` (which offers allow coupons).
 
 ## Coupons
 

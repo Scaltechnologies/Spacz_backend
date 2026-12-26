@@ -358,6 +358,51 @@ class PaymentFlowIntegrationTest extends ApiTestSupport {
     }
 
     @Test
+    void cancelAfterTheFailureWebhookKeepsTheSeatHeldForARetry() throws Exception {
+        long student = IDS.incrementAndGet();
+        long bookingId = book(student, seatId, 31).path("id").asLong();
+        JsonNode payment = json(createPayment(student, bookingId, null, null));
+        long paymentId = payment.path("paymentId").asLong();
+        deliverWebhook("evt_fail_" + bookingId, payment.path("gatewayOrderId").asText(), "pay_f1",
+                GatewayPaymentState.FAILED, payment.path("amount").asText()).andExpect(status().isOk());
+
+        send(post("/api/payments/{id}/cancel", paymentId), TestTokens.bearer(student, "USER"), null)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("FAILED"));
+        bookingStatus(student, bookingId, "PENDING");
+        send(post("/api/payments/{id}/retry", paymentId), TestTokens.bearer(student, "USER"), null)
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.attemptNumber").value(2));
+    }
+
+    @Test
+    void lateChargeAfterACancelledCheckoutConfirmsTheHeldBooking() throws Exception {
+        long student = IDS.incrementAndGet();
+        long bookingId = book(student, seatId, 32).path("id").asLong();
+        JsonNode payment = json(createPayment(student, bookingId, null, null));
+        String orderId = payment.path("gatewayOrderId").asText();
+        when(gateway.fetchOrderStatus(orderId)).thenReturn(GatewayStatusResult.builder()
+                .state(GatewayPaymentState.PENDING).gatewayOrderId(orderId).build());
+        send(post("/api/payments/{id}/cancel", payment.path("paymentId").asLong()), TestTokens.bearer(student, "USER"), null)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CANCELLED"));
+        bookingStatus(student, bookingId, "PENDING");
+
+        deliverWebhook("evt_latecancel_" + bookingId, orderId, "pay_lc", GatewayPaymentState.SUCCESS,
+                payment.path("amount").asText()).andExpect(status().isOk());
+        assertThat(paymentStatus(payment.path("paymentId").asLong())).isEqualTo("SUCCESS");
+        bookingStatus(student, bookingId, "CONFIRMED");
+    }
+
+    @Test
+    void cancellingAPayAtHallOrderKeepsTheSeatHeldToSwitchMethod() throws Exception {
+        long student = IDS.incrementAndGet();
+        long bookingId = book(student, seatId, 34).path("id").asLong();
+        long paymentId = json(createPayment(student, bookingId, "PAY_AT_HALL", null)).path("paymentId").asLong();
+
+        send(post("/api/payments/{id}/cancel", paymentId), TestTokens.bearer(student, "USER"), null)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CANCELLED"));
+        bookingStatus(student, bookingId, "PENDING");
+    }
+
+    @Test
     void retryWhileProcessingIsRefusedAndRetryAfterFailureWorks() throws Exception {
         long student = IDS.incrementAndGet();
         long bookingId = book(student, seatId, 9).path("id").asLong();

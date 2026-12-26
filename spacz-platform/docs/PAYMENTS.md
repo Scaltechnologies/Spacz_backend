@@ -44,6 +44,11 @@ App                         studyhall-service                          Razorpay
 * **Seat hold.** Creating a booking holds the seat for 10 minutes (`BOOKING_HOLD_DURATION`, `holdType: CHECKOUT`).
   Starting an online payment changes the hold to `ONLINE_PAYMENT`: from then on no timer releases the seat, only
   the outcome of the payment does.
+* **Release after an unsuccessful online payment.** `FAILED` / `CANCELLED` keeps the seat for the rest of the hold,
+  so the student can retry. When the hold is over the seat is not released by the timer: the server asks Razorpay
+  about every attempt first (every 15 s). Money arrived: `CONFIRMED`. Still being processed, or Razorpay cannot be
+  reached: the seat is kept, at most `PAYMENT_MAX_PENDING_WAIT`. Nothing paid: `EXPIRED`. Meanwhile bookings carry
+  `releaseCheckPending: true`. A retry asks Razorpay first too (`409 PAYMENT_ALREADY_PROCESSING`).
 * **Reconciliation sweep** runs every minute. Once the payment session is over it asks Razorpay. A capture confirms
   the booking; a definite failure or no attempt ends the payment and releases the seat; a payment Razorpay still
   reports as in progress keeps the seat for up to `PAYMENT_MAX_PENDING_WAIT` (30 min) more. A late capture is still
