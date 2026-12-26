@@ -19,6 +19,8 @@ import java.util.function.Consumer;
  * <ul>
  *   <li>Reconciliation: a payment can go quiet because the app was killed, the network dropped, or a
  *       webhook never arrived. Asks the gateway directly about ONLINE payments still open past their TTL.</li>
+ *   <li>Seat release check: a hold that ran out after an unsuccessful online payment is released only once the
+ *       gateway confirms that no money is on its way.</li>
  *   <li>Pay-at-Hall expiry: sessions not vendor-confirmed in time become EXPIRED (no gateway involved).</li>
  *   <li>Refunds: approved refunds are handed to the gateway, and ones in progress are followed up.</li>
  * </ul>
@@ -34,6 +36,11 @@ public class PaymentJobs {
     @Scheduled(fixedDelayString = "${spacz.payment.reconcile.interval-ms:60000}", initialDelayString = "${spacz.payment.jobs.initial-delay-ms:45000}")
     public void reconcileStalePayments() {
         sweep("Payment reconciliation", paymentService.findStalePaymentIds(), paymentService::reconcileOnePayment);
+    }
+
+    @Scheduled(fixedDelayString = "${spacz.payment.hold-check.interval-ms:15000}", initialDelayString = "${spacz.payment.jobs.initial-delay-ms:47000}")
+    public void settleLapsedHolds() {
+        sweep("Seat release check", paymentService.findHoldsAwaitingPaymentCheck(), paymentService::settleLapsedHold);
     }
 
     @Scheduled(fixedDelayString = "${spacz.payment.pay-at-hall.expiry-sweep-interval-ms:60000}", initialDelayString = "${spacz.payment.jobs.initial-delay-ms:50000}")

@@ -15,7 +15,7 @@ import java.math.BigDecimal;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/** V24-V27 on a database that already has bookings being paid for and system refunds waiting. */
+/** V24-V28 on a database that already has bookings being paid for and system refunds waiting. */
 @Testcontainers(disabledWithoutDocker = true)
 class PaymentsUpgradePostgresTest {
 
@@ -32,9 +32,9 @@ class PaymentsUpgradePostgresTest {
         long hall = insert("insert into study_halls (vendor_profile_id, name, city, state, price_per_day, status) values (" + vendor
                 + ", 'H', 'C', 'S', 100, 'ACTIVE')");
         long floor = insert("insert into floors (study_hall_id, name, floor_number) values (" + hall + ", 'G', 0)");
-        long block = insert("insert into blocks (study_hall_id, floor_id, name, total_rows, total_columns) values (" + hall + "," + floor + ", 'B', 1, 6)");
-        long[] seats = new long[6];
-        for (int i = 0; i < 6; i++) {
+        long block = insert("insert into blocks (study_hall_id, floor_id, name, total_rows, total_columns) values (" + hall + "," + floor + ", 'B', 1, 7)");
+        long[] seats = new long[7];
+        for (int i = 0; i < 7; i++) {
             seats[i] = insert("insert into seats (study_hall_id, block_id, seat_number, row_index, column_index, seat_type, status) values ("
                     + hall + "," + block + ",'S" + i + "', 1," + (i + 1) + ", 'STANDARD', 'AVAILABLE')");
         }
@@ -44,6 +44,8 @@ class PaymentsUpgradePostgresTest {
         long atHall = booking("B3", hall, seats[3], "PENDING", null);
         long lost = booking("B4", hall, seats[4], "EXPIRED", null);
         long returned = booking("B5", hall, seats[5], "CANCELLED", null);
+        long abandoned = booking("B6", hall, seats[6], "PENDING", null);
+        payment(abandoned, hall, seats[6], "CANCELLED", "ONLINE");
         payment(online, hall, seats[1], "PROCESSING", "ONLINE");
         payment(atHall, hall, seats[3], "PENDING", "PAY_AT_HALL");
         long owed = payment(lost, hall, seats[4], "REFUND_PENDING", "ONLINE");
@@ -65,6 +67,8 @@ class PaymentsUpgradePostgresTest {
         assertThat(holdType(online)).isEqualTo("ONLINE_PAYMENT");
         assertThat(holdType(mate)).as("the other seat of the group").isEqualTo("ONLINE_PAYMENT");
         assertThat(holdType(atHall)).isEqualTo("PAY_AT_HALL");
+        assertThat(db.queryForList("select id from bookings where payment_check_pending", Long.class))
+                .as("only a hold whose online payment ended without success").containsExactly(abandoned);
         assertThat(db.queryForMap("select status, source, gateway_payment_id, next_check_at is not null as due from payment_refunds where payment_id = ?", owed))
                 .containsEntry("status", "PENDING").containsEntry("source", "SYSTEM").containsEntry("gateway_payment_id", "pay_1").containsEntry("due", true);
         assertThat(db.queryForMap("select status, next_check_at is not null as due from payment_refunds where payment_id = ?", done))

@@ -566,9 +566,23 @@ public class BookingServiceImpl implements BookingService {
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public void endOnlinePaymentHold(Long primaryBookingId) {
+        lockForPayment(primaryBookingId).forEach(Booking::endOnlinePaymentHold);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void releaseCheckedHold(Long primaryBookingId) {
         List<Booking> members = lockForPayment(primaryBookingId);
-        members.forEach(Booking::endOnlinePaymentHold);
+        Instant now = clock.instant();
+        // Not lapsed (a retry or Pay at Hall started meanwhile): it is asked again when that hold runs out.
+        members.stream().filter(b -> b.isHoldExpired(now)).forEach(Booking::paymentChecked);
         expireLapsed(members, "Seat released: the online payment did not succeed and the hold time is over");
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<Long> findHoldsAwaitingPaymentCheck(int batchSize) {
+        return bookingRepository.findHoldsAwaitingPaymentCheck(clock.instant(), PageRequest.of(0, batchSize));
     }
 
     @Override
@@ -585,7 +599,7 @@ public class BookingServiceImpl implements BookingService {
     private void expireLapsed(List<Booking> members, String reason) {
         Instant now = clock.instant();
         for (Booking booking : members) {
-            if (booking.isHoldExpired(now)) {
+            if (booking.isHoldExpired(now) && !booking.isPaymentCheckPending()) {
                 booking.expire();
                 bookingRepository.saveAndFlush(booking);
                 recordStatus(booking, BookingStatus.PENDING, ActorType.SYSTEM, null, null, reason);

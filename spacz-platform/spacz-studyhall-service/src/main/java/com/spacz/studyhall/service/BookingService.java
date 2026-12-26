@@ -75,8 +75,17 @@ public interface BookingService {
     /** Pay at Hall was chosen: the seats are released at {@code until} unless the hall confirms the payment. */
     void holdForPayAtHall(Long primaryBookingId, java.time.Instant until);
 
-    /** The online payment ended without success: back to the checkout hold, released at once if its time is over. */
+    /**
+     * The online payment ended without success: back to the checkout hold, so the student can retry in the time left.
+     * Never releases the seat itself; see {@link #releaseCheckedHold}.
+     */
     void endOnlinePaymentHold(Long primaryBookingId);
+
+    /** The gateway has just confirmed that no money is on its way: releases the seats if their hold time is over. */
+    void releaseCheckedHold(Long primaryBookingId);
+
+    /** Lapsed holds (primary booking IDs) that had an online payment and need the gateway's answer before release. */
+    java.util.List<Long> findHoldsAwaitingPaymentCheck(int batchSize);
 
     /** The Pay at Hall time is over: releases the seats now. */
     void expirePayAtHallHold(Long primaryBookingId);

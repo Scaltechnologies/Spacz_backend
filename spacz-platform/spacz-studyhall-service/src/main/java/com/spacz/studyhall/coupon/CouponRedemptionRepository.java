@@ -25,7 +25,7 @@ public interface CouponRedemptionRepository extends JpaRepository<CouponRedempti
               and (r.status = com.spacz.studyhall.coupon.RedemptionStatus.REDEEMED
                    or (r.status = com.spacz.studyhall.coupon.RedemptionStatus.RESERVED
                        and b.status = com.spacz.studyhall.entity.BookingStatus.PENDING
-                       and (b.holdType = com.spacz.studyhall.entity.HoldType.ONLINE_PAYMENT or b.holdExpiresAt > :now)))""")
+                       and (b.holdType = com.spacz.studyhall.entity.HoldType.ONLINE_PAYMENT or b.paymentCheckPending = true or b.holdExpiresAt > :now)))""")
     long countUses(@Param("couponId") Long couponId, @Param("userId") Long userId, @Param("now") Instant now,
                    @Param("excludeId") Long excludeId);
 

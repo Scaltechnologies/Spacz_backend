@@ -44,6 +44,15 @@ public interface PaymentService {
     /** Reconciles one stale payment against the gateway's authoritative status. Own transaction per call. */
     void reconcileOnePayment(Long paymentId);
 
+    /** Bookings whose hold ran out after an online payment that did not succeed: targets for settleLapsedHold. */
+    List<Long> findHoldsAwaitingPaymentCheck();
+
+    /**
+     * Asks the gateway about every online attempt of the booking, then confirms it (money arrived), keeps the seat
+     * (a payment is still being processed) or releases it (nothing was paid). Own transaction per call.
+     */
+    void settleLapsedHold(Long primaryBookingId);
+
     // ── Pay at Hall ──────────────────────────────────────────────────────
 
     /** Vendor scanned a QR: resolves it to the session it belongs to. Does NOT confirm payment. */

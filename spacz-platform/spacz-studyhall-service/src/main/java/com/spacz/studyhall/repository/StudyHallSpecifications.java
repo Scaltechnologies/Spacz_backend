@@ -159,6 +159,7 @@ public final class StudyHallSpecifications {
                             cb.equal(booking.get("status"), BookingStatus.CONFIRMED),
                             cb.and(cb.equal(booking.get("status"), BookingStatus.PENDING),
                                     cb.or(cb.equal(booking.get("holdType"), HoldType.ONLINE_PAYMENT),
+                                            cb.isTrue(booking.get("paymentCheckPending")),
                                             cb.greaterThan(booking.get("holdExpiresAt"), now)))));
 
             seatSub.select(seat.get("id")).where(

@@ -125,6 +125,13 @@ public class Booking {
     @Column(name = "hold_type", nullable = false, length = 20)
     private HoldType holdType = HoldType.CHECKOUT;
 
+    /**
+     * An online payment was tried and ended without success: money may still be on its way (another method tried in
+     * the same Razorpay window, a late bank answer), so the gateway is asked once more before the seat is released.
+     */
+    @Column(name = "payment_check_pending", nullable = false)
+    private boolean paymentCheckPending;
+
     @Column(name = "hold_expires_at")
     private Instant holdExpiresAt;
 
@@ -280,11 +287,25 @@ public class Booking {
         }
     }
 
-    /** The gateway payment ended without success: back to a checkout hold for whatever time is left of it. */
+    /**
+     * The gateway payment ended without success: back to a checkout hold for whatever time is left of it. The student
+     * may retry until then; after that the seat stays taken until the gateway has been asked again.
+     */
     public void endOnlinePaymentHold() {
         if (status == BookingStatus.PENDING && holdType == HoldType.ONLINE_PAYMENT) {
             holdType = HoldType.CHECKOUT;
+            paymentCheckPending = true;
         }
+    }
+
+    /** The gateway confirmed that no money is on its way: the clock may release the seat. */
+    public void paymentChecked() {
+        paymentCheckPending = false;
+    }
+
+    /** Hold time over, but the seat is kept until the gateway has answered. */
+    public boolean isReleaseWaitingForPaymentCheck(Instant now) {
+        return paymentCheckPending && isHoldExpired(now);
     }
 
     /**

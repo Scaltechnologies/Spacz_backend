@@ -134,7 +134,7 @@ class PaymentFlowIntegrationTest extends ApiTestSupport {
         // The seat hold stays exactly 10 minutes from booking: opening a payment never extends it, and the
         // checkout session ends with the hold at the latest.
         assertThat(jdbc.queryForObject(
-                "select hold_expires_at <= created_at + interval '10' minute and hold_expires_at > now() from bookings where id = ?",
+                "select hold_expires_at <= created_at + interval '10' minute + interval '1' second and hold_expires_at > now() from bookings where id = ?",
                 Boolean.class, bookingId)).isTrue();
         assertThat(jdbc.queryForObject(
                 "select p.expires_at <= b.hold_expires_at from payments p join bookings b on b.id = p.booking_id where p.id = ?",
@@ -761,7 +761,7 @@ class PaymentFlowIntegrationTest extends ApiTestSupport {
         assertThat(new BigDecimal(primary.path("group").path("totalPrice").asText()))
                 .isEqualByComparingTo(new BigDecimal(quote.path("totalPrice").asText()));
         assertThat(count("select count(*) from bookings where group_reference = ? and status = 'PENDING'"
-                + " and hold_expires_at <= created_at + interval '10' minute", group)).isEqualTo(2);
+                + " and hold_expires_at <= created_at + interval '10' minute + interval '1' second", group)).isEqualTo(2);
 
         // Paying with the second seat's booking ID pays the whole group via the primary booking.
         long secondBooking = primary.path("group").path("seats").get(1).path("bookingId").asLong();

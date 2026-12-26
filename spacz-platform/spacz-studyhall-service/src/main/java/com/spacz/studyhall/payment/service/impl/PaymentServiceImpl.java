@@ -209,7 +209,7 @@ public class PaymentServiceImpl implements PaymentService {
         return booking.getHoldType() != HoldType.PAY_AT_HALL && hold != null && hold.isBefore(session) ? hold : session;
     }
 
-    /** The gateway payment is over without success: only now may the clock release the seat again. */
+    /** The gateway payment is over without success: the student may retry until the hold ends. */
     private void endOnlineHold(Payment payment) {
         if (payment.getPaymentMethod() == PaymentMethod.ONLINE && paymentRepository
                 .findFirstByBookingIdAndStatusIn(payment.getBookingId(), PaymentStatus.OPEN).isEmpty()) {
@@ -577,6 +577,20 @@ public class PaymentServiceImpl implements PaymentService {
                 throw new PaymentException(PaymentErrorCode.PAYMENT_ALREADY_PROCESSING,
                         "This payment is still being processed by the gateway. Please wait before retrying.");
             }
+        } else {
+            // FAILED / CANCELLED here, but the student may have paid another way in the same Razorpay window, or the
+            // gateway could not be asked when it was closed: never open a second charge over one still in progress.
+            PaymentAttempt latest = latestAttemptOrNull(paymentId);
+            if (latest != null && latest.getGatewayOrderId() != null) {
+                GatewayStatusResult status = fetchGatewayStatusSafely(latest.getGatewayOrderId());
+                if (status.getState() == GatewayPaymentState.SUCCESS) {
+                    return resolveAttemptOutcome(paymentId, latest.getId(), status);
+                }
+                if (status.getState() == GatewayPaymentState.PENDING && status.getGatewayPaymentId() != null) {
+                    throw new PaymentException(PaymentErrorCode.PAYMENT_ALREADY_PROCESSING,
+                            "Your earlier payment is still being processed by the bank. Please wait before retrying.");
+                }
+            }
         }
 
         payment = lockPayment(paymentId);
@@ -647,11 +661,13 @@ public class PaymentServiceImpl implements PaymentService {
 
         GatewayStatusResult status = fetchGatewayStatusSafely(latest.getGatewayOrderId());
         if (status.getState() == GatewayPaymentState.SUCCESS || status.getState() == GatewayPaymentState.FAILED) {
-            resolveAttemptOutcome(paymentId, latest.getId(), status);
+            PaymentResponse resolved = resolveAttemptOutcome(paymentId, latest.getId(), status);
+            if (resolved.status() == PaymentStatus.FAILED) {
+                bookingService.releaseCheckedHold(payment.getBookingId()); // the gateway has just answered
+            }
             return;
         }
-        boolean mayStillLand = status.getState() == GatewayPaymentState.UNKNOWN || status.getGatewayPaymentId() != null
-                || latest.getGatewayPaymentId() != null;
+        boolean mayStillLand = mayStillLand(status) || latest.getGatewayPaymentId() != null;
         if (mayStillLand && clock.instant().isBefore(payment.getExpiresAt().plus(properties.maxPendingWait()))) {
             resolveAttemptOutcome(paymentId, latest.getId(), status); // -> PROCESSING; asked again on the next sweep
         } else {
@@ -666,6 +682,52 @@ public class PaymentServiceImpl implements PaymentService {
                 clock.instant());
     }
 
+    /** The gateway did not answer, or a payment exists there that is neither captured nor failed yet. */
+    private static boolean mayStillLand(GatewayStatusResult status) {
+        return status.getState() == GatewayPaymentState.UNKNOWN
+                || (status.getState() == GatewayPaymentState.PENDING && status.getGatewayPaymentId() != null);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<Long> findHoldsAwaitingPaymentCheck() {
+        return bookingService.findHoldsAwaitingPaymentCheck(200);
+    }
+
+    @Override
+    @Transactional
+    public void settleLapsedHold(Long primaryBookingId) {
+        Booking booking = bookingRepository.findById(primaryBookingId).orElse(null);
+        if (booking == null || !booking.isReleaseWaitingForPaymentCheck(clock.instant())) return;
+        boolean waitOver = !clock.instant().isBefore(booking.getHoldExpiresAt().plus(properties.maxPendingWait()));
+
+        List<Payment> online = paymentRepository.findByBookingIdOrderByCreatedAtDescIdDesc(primaryBookingId).stream()
+                .filter(p -> p.getPaymentMethod() == PaymentMethod.ONLINE).toList();
+        boolean inProgress = false;
+        for (Payment payment : online) {
+            for (PaymentAttempt attempt : paymentAttemptRepository.findByPaymentIdOrderByAttemptNumberDesc(payment.getId())) {
+                if (attempt.getGatewayOrderId() == null) continue;
+                GatewayStatusResult status = fetchGatewayStatusSafely(attempt.getGatewayOrderId());
+                if (status.getState() == GatewayPaymentState.SUCCESS) {
+                    resolveAttemptOutcome(payment.getId(), attempt.getId(), status); // confirms the booking
+                    return;
+                }
+                inProgress |= mayStillLand(status);
+            }
+        }
+        if (inProgress && !waitOver) {
+            log.info("Booking {}: hold time is over but a payment is still being processed; seat kept", primaryBookingId);
+            return; // asked again on the next sweep
+        }
+        // Lock order: payment, then booking. A webhook or retry that got here first wins.
+        if (!online.isEmpty()) {
+            lockPayment(online.get(0).getId());
+        }
+        if (paymentRepository.findFirstByBookingIdAndStatusIn(primaryBookingId, PaymentStatus.OPEN).isEmpty()) {
+            bookingService.releaseCheckedHold(primaryBookingId);
+        }
+    }
+
     private void expireSession(Long paymentId) {
         Payment payment = lockPayment(paymentId);
         if (!payment.getStatus().isOpen()) return;
@@ -674,6 +736,7 @@ public class PaymentServiceImpl implements PaymentService {
         payment.setFailureReason("Payment session expired without gateway confirmation");
         paymentRepository.save(payment);
         endOnlineHold(payment);
+        bookingService.releaseCheckedHold(payment.getBookingId()); // the caller has just asked the gateway
         recordAudit(paymentId, "SYSTEM", null, "PAYMENT_EXPIRED", prev, "EXPIRED", null);
     }
 
@@ -1228,7 +1291,8 @@ public class PaymentServiceImpl implements PaymentService {
 
     private GatewayStatusResult fetchGatewayStatusSafely(String gatewayOrderId) {
         try {
-            return paymentGateway.fetchOrderStatus(gatewayOrderId);
+            GatewayStatusResult status = paymentGateway.fetchOrderStatus(gatewayOrderId);
+            return status != null ? status : GatewayStatusResult.unknown(gatewayOrderId);
         } catch (Exception e) {
             log.warn("Gateway status fetch failed for order={}: {}", gatewayOrderId, e.getMessage());
             return GatewayStatusResult.unknown(gatewayOrderId);

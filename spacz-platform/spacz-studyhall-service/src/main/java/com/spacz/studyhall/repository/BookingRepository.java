@@ -36,7 +36,7 @@ public interface BookingRepository extends JpaRepository<Booking, Long>, JpaSpec
             where b.seat.id = :seatId and b.endDate >= :from
               and (b.status = com.spacz.studyhall.entity.BookingStatus.CONFIRMED
                    or (b.status = com.spacz.studyhall.entity.BookingStatus.PENDING
-                       and (b.holdType = com.spacz.studyhall.entity.HoldType.ONLINE_PAYMENT or b.holdExpiresAt > :now)))""")
+                       and (b.holdType = com.spacz.studyhall.entity.HoldType.ONLINE_PAYMENT or b.paymentCheckPending = true or b.holdExpiresAt > :now)))""")
     boolean existsUpcomingOnSeat(@Param("seatId") Long seatId, @Param("from") LocalDate from, @Param("now") Instant now);
 
     /** Does the user already have a confirmed booking or live hold in the same hall on any of these dates? */
@@ -46,7 +46,7 @@ public interface BookingRepository extends JpaRepository<Booking, Long>, JpaSpec
               and b.startDate <= :endDate and b.endDate >= :startDate
               and (b.status = com.spacz.studyhall.entity.BookingStatus.CONFIRMED
                    or (b.status = com.spacz.studyhall.entity.BookingStatus.PENDING
-                       and (b.holdType = com.spacz.studyhall.entity.HoldType.ONLINE_PAYMENT or b.holdExpiresAt > :now)))""")
+                       and (b.holdType = com.spacz.studyhall.entity.HoldType.ONLINE_PAYMENT or b.paymentCheckPending = true or b.holdExpiresAt > :now)))""")
     boolean existsUserOverlap(@Param("userId") Long userId, @Param("hallId") Long studyHallId,
                               @Param("startDate") LocalDate startDate, @Param("endDate") LocalDate endDate,
                               @Param("now") Instant now);
@@ -59,7 +59,7 @@ public interface BookingRepository extends JpaRepository<Booking, Long>, JpaSpec
               and (b.groupReference is null or b.groupReference <> :groupReference)
               and (b.status = com.spacz.studyhall.entity.BookingStatus.CONFIRMED
                    or (b.status = com.spacz.studyhall.entity.BookingStatus.PENDING
-                       and (b.holdType = com.spacz.studyhall.entity.HoldType.ONLINE_PAYMENT or b.holdExpiresAt > :now)))""")
+                       and (b.holdType = com.spacz.studyhall.entity.HoldType.ONLINE_PAYMENT or b.paymentCheckPending = true or b.holdExpiresAt > :now)))""")
     boolean existsUserOverlapOutsideGroup(@Param("userId") Long userId, @Param("hallId") Long studyHallId,
                                           @Param("startDate") LocalDate startDate, @Param("endDate") LocalDate endDate,
                                           @Param("now") Instant now, @Param("groupReference") String groupReference);
@@ -71,7 +71,7 @@ public interface BookingRepository extends JpaRepository<Booking, Long>, JpaSpec
     /** PENDING holds on this seat whose hold time has passed (never one with an open online payment). */
     @Query("""
             select b.id from Booking b where b.seat.id = :seatId and b.status = :pending and b.holdExpiresAt <= :now
-              and b.holdType <> com.spacz.studyhall.entity.HoldType.ONLINE_PAYMENT""")
+              and b.holdType <> com.spacz.studyhall.entity.HoldType.ONLINE_PAYMENT and b.paymentCheckPending = false""")
     List<Long> findStaleHoldIds(@Param("seatId") Long seatId, @Param("now") Instant now,
                                 @Param("pending") BookingStatus pending);
 
@@ -80,7 +80,7 @@ public interface BookingRepository extends JpaRepository<Booking, Long>, JpaSpec
     @Query("""
             update Booking b set b.status = :expired, b.updatedAt = :now, b.version = b.version + 1
             where b.id = :id and b.status = :pending and b.holdExpiresAt <= :now
-              and b.holdType <> com.spacz.studyhall.entity.HoldType.ONLINE_PAYMENT""")
+              and b.holdType <> com.spacz.studyhall.entity.HoldType.ONLINE_PAYMENT and b.paymentCheckPending = false""")
     int expireIfStale(@Param("id") Long id, @Param("now") Instant now,
                       @Param("pending") BookingStatus pending, @Param("expired") BookingStatus expired);
 
@@ -91,7 +91,7 @@ public interface BookingRepository extends JpaRepository<Booking, Long>, JpaSpec
               and b.startDate <= :endDate and b.endDate >= :startDate
               and (b.status = com.spacz.studyhall.entity.BookingStatus.CONFIRMED
                    or (b.status = com.spacz.studyhall.entity.BookingStatus.PENDING
-                       and (b.holdType = com.spacz.studyhall.entity.HoldType.ONLINE_PAYMENT or b.holdExpiresAt > :now)))""")
+                       and (b.holdType = com.spacz.studyhall.entity.HoldType.ONLINE_PAYMENT or b.paymentCheckPending = true or b.holdExpiresAt > :now)))""")
     Set<Long> findOccupiedSeatIds(@Param("hallId") Long studyHallId, @Param("startDate") LocalDate startDate,
                                   @Param("endDate") LocalDate endDate, @Param("now") Instant now);
 
@@ -125,8 +125,21 @@ public interface BookingRepository extends JpaRepository<Booking, Long>, JpaSpec
     /** Lapsed checkout and Pay at Hall holds. A seat with an open online payment is never released by the clock. */
     @Query("""
             select b.id from Booking b where b.status = :status and b.holdExpiresAt <= :now
-              and b.holdType <> com.spacz.studyhall.entity.HoldType.ONLINE_PAYMENT order by b.id""")
+              and b.holdType <> com.spacz.studyhall.entity.HoldType.ONLINE_PAYMENT and b.paymentCheckPending = false order by b.id""")
     List<Long> findExpiredHoldIds(@Param("status") BookingStatus pending, @Param("now") Instant now, Pageable pageable);
+
+    /**
+     * Primary bookings of lapsed holds that had an online payment: the gateway must be asked once more before the
+     * seat may be released (PaymentService#settleLapsedHold).
+     */
+    @Query("""
+            select b.id from Booking b where b.status = com.spacz.studyhall.entity.BookingStatus.PENDING
+              and b.paymentCheckPending = true and b.holdExpiresAt <= :now
+              and b.holdType <> com.spacz.studyhall.entity.HoldType.ONLINE_PAYMENT
+              and (b.groupReference is null
+                   or b.id = (select min(g.id) from Booking g where g.groupReference = b.groupReference))
+            order by b.id""")
+    List<Long> findHoldsAwaitingPaymentCheck(@Param("now") Instant now, Pageable pageable);
 
     @Query("select b from Booking b where b.status = :status and b.endDate < :today")
     List<Booking> findFinished(@Param("status") BookingStatus confirmed, @Param("today") LocalDate today, Pageable pageable);

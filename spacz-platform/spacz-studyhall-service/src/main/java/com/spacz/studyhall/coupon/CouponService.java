@@ -109,7 +109,7 @@ public class CouponService {
             return true;
         }
         boolean holdAlive = booking.getStatus() == BookingStatus.PENDING
-                && (booking.getHoldType() == HoldType.ONLINE_PAYMENT || !booking.isHoldExpired(now));
+                && (booking.getHoldType() == HoldType.ONLINE_PAYMENT || booking.isPaymentCheckPending() || !booking.isHoldExpired(now));
         if (redemption.getStatus() == RedemptionStatus.RESERVED && holdAlive) {
             return true;
         }

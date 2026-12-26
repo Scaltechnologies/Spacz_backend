@@ -211,17 +211,141 @@ class CouponRefundHoldIntegrationTest extends ApiTestSupport {
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.attemptNumber").value(2));
         assertThat(jdbc.queryForObject("select hold_type from bookings where id = ?", String.class, bookingId)).isEqualTo("ONLINE_PAYMENT");
 
-        // Failed after the hold time was over: released at once, nothing recorded as paid.
+        // Failed after the hold time was over: released once the gateway confirms it, nothing recorded as paid.
         String order2 = jdbc.queryForObject("select gateway_order_id from payment_attempts where payment_id = ? and attempt_number = 2",
                 String.class, payment.path("paymentId").asLong());
         jdbc.update("update bookings set hold_expires_at = now() - interval '1' minute where id = ?", bookingId);
         webhook("evt_f_" + shortId(), gatewayStatus(GatewayPaymentState.FAILED, order2, "pay_f", null));
         assertThat(paymentStatus(payment.path("paymentId").asLong())).isEqualTo("FAILED");
+        assertThat(bookingStatus(bookingId)).as("not asked yet").isEqualTo("PENDING");
+        when(gateway.fetchOrderStatus(order2)).thenReturn(gatewayStatus(GatewayPaymentState.FAILED, order2, "pay_f", null));
+        settleHolds();
         assertThat(bookingStatus(bookingId)).isEqualTo("EXPIRED");
         assertThat(count("select count(*) from payment_transactions where booking_id = ?", bookingId)).isZero();
     }
 
     // ── Coupons ─────────────────────────────────────────────────────────────
+
+    /** The student closes Razorpay after a declined card, but a UPI payment from the same window is still running. */
+    @Test
+    void aLapsedHoldIsReleasedOnlyAfterTheGatewayConfirmsNothingIsOnItsWay() throws Exception {
+        long student = user();
+        long bookingId = book(student, seatId, 40, null).path("id").asLong();
+        JsonNode payment = pay(student, bookingId, "ONLINE");
+        String orderId = payment.path("gatewayOrderId").asText();
+        long paymentId = payment.path("paymentId").asLong();
+        webhook("evt_declined_" + bookingId, atGateway(orderId, GatewayPaymentState.FAILED, "pay_card"));
+        when(gateway.fetchOrderStatus(orderId)).thenReturn(atGateway(orderId, GatewayPaymentState.PENDING, "pay_upi"));
+
+        // No second charge over the one in progress.
+        send(post("/api/payments/{id}/retry", paymentId), bearer(student), null)
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.error").value("PAYMENT_ALREADY_PROCESSING"));
+
+        // The hold runs out: neither the clock nor another student gets the seat while the bank is working on it.
+        lapse(bookingId);
+        bookingService.expireHolds(500);
+        settleHolds();
+        assertThat(bookingStatus(bookingId)).isEqualTo("PENDING");
+        send(get("/api/bookings/{id}", bookingId), bearer(student), null)
+                .andExpect(jsonPath("$.releaseCheckPending").value(true));
+        bookRefused(user(), seatId, 40);
+
+        // The money arrives (no webhook): the next check confirms the booking.
+        when(gateway.fetchOrderStatus(orderId)).thenReturn(captured(orderId, "pay_upi", payment.path("amount").asText()));
+        settleHolds();
+        assertThat(bookingStatus(bookingId)).isEqualTo("CONFIRMED");
+        send(get("/api/payments/{id}", paymentId), bearer(student), null).andExpect(jsonPath("$.status").value("SUCCESS"));
+    }
+
+    @Test
+    void aCancelledPaymentKeepsTheSeatForTheHoldTimeThenTheGatewayIsAskedBeforeRelease() throws Exception {
+        long student = user();
+        long bookingId = book(student, seatId, 41, null).path("id").asLong();
+        JsonNode payment = pay(student, bookingId, "ONLINE");
+        String orderId = payment.path("gatewayOrderId").asText();
+        when(gateway.fetchOrderStatus(orderId)).thenReturn(atGateway(orderId, GatewayPaymentState.PENDING, null));
+        send(post("/api/payments/{id}/cancel", payment.path("paymentId").asLong()), bearer(student), null)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CANCELLED"));
+        settleHolds();
+        assertThat(bookingStatus(bookingId)).as("hold time not over").isEqualTo("PENDING");
+        bookRefused(user(), seatId, 41);
+
+        lapse(bookingId);
+        bookingService.expireHolds(500);
+        assertThat(bookingStatus(bookingId)).as("the clock alone does not release it").isEqualTo("PENDING");
+        settleHolds();
+        assertThat(bookingStatus(bookingId)).isEqualTo("EXPIRED");
+        book(user(), seatId, 41, null);
+    }
+
+    @Test
+    void anUnreachableGatewayKeepsTheSeatOnlyForTheLongestWait() throws Exception {
+        long student = user();
+        long bookingId = book(student, seatId, 42, null).path("id").asLong();
+        JsonNode payment = pay(student, bookingId, "ONLINE");
+        when(gateway.fetchOrderStatus(anyString())).thenThrow(new IllegalStateException("gateway down"));
+        send(post("/api/payments/{id}/cancel", payment.path("paymentId").asLong()), bearer(student), null).andExpect(status().isOk());
+        lapse(bookingId);
+        settleHolds();
+        assertThat(bookingStatus(bookingId)).isEqualTo("PENDING");
+        jdbc.update("update bookings set hold_expires_at = now() - interval '31' minute where id = ?", bookingId);
+        settleHolds();
+        assertThat(bookingStatus(bookingId)).isEqualTo("EXPIRED");
+    }
+
+    @Test
+    void retryingAPaymentThatHadGoneThroughConfirmsItInsteadOfChargingAgain() throws Exception {
+        long student = user();
+        long bookingId = book(student, seatId, 43, null).path("id").asLong();
+        JsonNode payment = pay(student, bookingId, "ONLINE");
+        String orderId = payment.path("gatewayOrderId").asText();
+        webhook("evt_first_failed_" + bookingId, atGateway(orderId, GatewayPaymentState.FAILED, "pay_1"));
+        when(gateway.fetchOrderStatus(orderId)).thenReturn(captured(orderId, "pay_2", payment.path("amount").asText()));
+        send(post("/api/payments/{id}/retry", payment.path("paymentId").asLong()), bearer(student), null)
+                .andExpect(jsonPath("$.status").value("SUCCESS")).andExpect(jsonPath("$.attemptNumber").value(1));
+        assertThat(bookingStatus(bookingId)).isEqualTo("CONFIRMED");
+        verify(gateway, times(1)).createOrder(any());
+    }
+
+    @Test
+    void everySeatOfAGroupStaysHeldAfterACancelledPaymentAndIsReleasedTogether() throws Exception {
+        long student = user();
+        String body = """
+                {"studyHallId":%d,"seatIds":[%d,%d],"startDate":"%s","endDate":"%s"}"""
+                .formatted(hallId, seatId, secondSeatId, day(44), day(44));
+        JsonNode primary = json(send(post("/api/bookings/group"), bearer(student), body).andExpect(status().isCreated()));
+        long bookingId = primary.path("id").asLong();
+        String group = primary.path("groupReference").asText();
+        JsonNode payment = pay(student, bookingId, "ONLINE");
+        String orderId = payment.path("gatewayOrderId").asText();
+        when(gateway.fetchOrderStatus(orderId)).thenReturn(atGateway(orderId, GatewayPaymentState.PENDING, null));
+        send(post("/api/payments/{id}/cancel", payment.path("paymentId").asLong()), bearer(student), null).andExpect(status().isOk());
+        String inState = "select count(*) from bookings where group_reference = ? and status = ?";
+        assertThat(jdbc.queryForObject(inState, Integer.class, group, "PENDING")).isEqualTo(2);
+        jdbc.update("update bookings set hold_expires_at = now() - interval '1' minute where group_reference = ?", group);
+        settleHolds();
+        assertThat(jdbc.queryForObject(inState, Integer.class, group, "EXPIRED")).isEqualTo(2);
+    }
+
+    private void lapse(long bookingId) {
+        jdbc.update("update bookings set hold_expires_at = now() - interval '1' minute where id = ?", bookingId);
+    }
+
+    private void settleHolds() {
+        paymentService.findHoldsAwaitingPaymentCheck().forEach(paymentService::settleLapsedHold);
+    }
+
+    private void bookRefused(long student, long seat, int ahead) throws Exception {
+        bookAttempt(student, seat, ahead, null).andExpect(status().isConflict()).andExpect(jsonPath("$.error").value("SEAT_UNAVAILABLE"));
+    }
+
+    private static GatewayStatusResult captured(String orderId, String paymentId, String amount) {
+        return gatewayStatus(GatewayPaymentState.SUCCESS, orderId, paymentId, amount);
+    }
+
+    private static GatewayStatusResult atGateway(String orderId, GatewayPaymentState state, String paymentId) {
+        return GatewayStatusResult.builder().state(state).gatewayOrderId(orderId).gatewayPaymentId(paymentId).build();
+    }
 
     @Test
     void couponIsPricedOnTheServerAndUsedOnlyWhenTheBookingIsConfirmed() throws Exception {

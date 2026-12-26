@@ -7,6 +7,7 @@ import com.spacz.studyhall.entity.BookingStatus;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
@@ -25,7 +26,7 @@ public class BookingMapper {
                 b.getBaseAmount(), b.getDiscountAmount(), b.getOfferId(), b.getOfferTitle(), b.getPlatformCharges(),
                 b.getTaxAmount(), b.getGroupReference(), null,
                 b.getStatus() == BookingStatus.PENDING ? b.getHoldType() : null, b.getCouponCode(), b.getCouponDiscount(),
-                b.getReplacedOfferTitle());
+                b.getReplacedOfferTitle(), b.isReleaseWaitingForPaymentCheck(Instant.now()));
     }
 
     /** The seats of a booking group, primary (oldest) first, with the totals one group payment charges. */
