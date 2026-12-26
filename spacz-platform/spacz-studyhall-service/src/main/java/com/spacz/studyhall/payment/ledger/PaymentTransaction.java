@@ -28,7 +28,8 @@ import java.time.Instant;
 @Entity
 @Table(name = "payment_transactions", uniqueConstraints = {
         @UniqueConstraint(name = "uk_txn_reference", columnNames = "transaction_reference"),
-        @UniqueConstraint(name = "uk_txn_payment_type", columnNames = {"payment_id", "type"})})
+        // plus, in PostgreSQL: one PAYMENT row per payment (partial index uq_txn_one_payment)
+        @UniqueConstraint(name = "uk_txn_refund", columnNames = "refund_id")})
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
 public class PaymentTransaction {
 
@@ -50,6 +51,10 @@ public class PaymentTransaction {
 
     @Column(name = "payment_id", nullable = false, updatable = false)
     private Long paymentId;
+
+    /** The refund a REFUND row belongs to (null on PAYMENT rows). */
+    @Column(name = "refund_id", updatable = false)
+    private Long refundId;
 
     @Column(name = "booking_id", nullable = false, updatable = false)
     private Long bookingId;

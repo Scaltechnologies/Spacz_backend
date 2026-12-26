@@ -46,6 +46,12 @@ still work; only those notifications are lost (and logged).
 | `BOOKING_RECEIVED` | vendor | BOOKING | ✓ | booking confirmed at the vendor's hall |
 | `BOOKING_CANCELLED` | student (in-app) + vendor (push, only if it had been confirmed) | BOOKING | ✓ | student cancels |
 | `BOOKING_EXPIRED` | student | BOOKING | ✓ | hold expired without confirmation |
+| `COUPON_APPLIED` | student | BOOKING | – | a booking confirmed with a coupon |
+| `COUPON_REDEEMED` | vendor | BOOKING | – | a coupon was used at the vendor's hall |
+| `PAYMENT_CANCELLED` | student | BOOKING | – | checkout closed without paying |
+| `PAYMENT_WITHOUT_BOOKING` | admins | ADMIN | ✓ | money captured for a booking that could not be confirmed |
+| `REFUND_REQUESTED` | student, vendor, admins | | ✓ | a student asked for a refund |
+| `REFUND_APPROVED` / `_REJECTED` / `_PROCESSING` / `_COMPLETED` / `_FAILED` | student and vendor; admins on `_FAILED` | | ✓ | refund decided / sent / finished |
 | `BOOKING_COMPLETED` | student | BOOKING | – | booking period ended |
 | `ENROLLED` | student | ENROLLMENT | ✓ | vendor adds a registered student to a hall |
 | `DOCUMENT_UPLOADED` | student (UPLOAD) + admins (ADMIN) | | – | Aadhaar image uploaded |

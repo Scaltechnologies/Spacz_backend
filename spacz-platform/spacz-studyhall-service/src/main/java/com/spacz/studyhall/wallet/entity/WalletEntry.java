@@ -21,7 +21,8 @@ import java.time.Instant;
 /** One immutable line of a vendor's wallet (Flyway V14). The balance is the sum of the amounts. */
 @Entity
 @Table(name = "vendor_wallet_entries", uniqueConstraints = {
-        @UniqueConstraint(name = "uk_wallet_entry_payment", columnNames = {"payment_id", "type"}),
+        // plus, in PostgreSQL: one entry per (payment, type) except refunds (partial index uq_wallet_entry_payment)
+        @UniqueConstraint(name = "uk_wallet_entry_refund", columnNames = "refund_id"),
         @UniqueConstraint(name = "uk_wallet_entry_withdrawal", columnNames = {"withdrawal_id", "type"})})
 @Getter @NoArgsConstructor @AllArgsConstructor @Builder
 public class WalletEntry {
@@ -51,6 +52,10 @@ public class WalletEntry {
 
     @Column(name = "payment_id", updatable = false)
     private Long paymentId;
+
+    /** BOOKING_REFUND: the refund this reverses a share for. */
+    @Column(name = "refund_id", updatable = false)
+    private Long refundId;
 
     @Column(name = "booking_id", updatable = false)
     private Long bookingId;

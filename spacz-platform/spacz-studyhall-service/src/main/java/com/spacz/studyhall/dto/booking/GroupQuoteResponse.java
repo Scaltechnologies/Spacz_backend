@@ -13,5 +13,6 @@ import java.util.List;
 public record GroupQuoteResponse(Long studyHallId, String studyHallName, BookingPlan plan, LocalDate startDate,
                                  LocalDate endDate, long units, List<BookingQuoteResponse> seats,
                                  BigDecimal baseAmount, BigDecimal discountAmount, BigDecimal platformCharges,
-                                 BigDecimal taxes, BigDecimal totalPrice) {
+                                 BigDecimal taxes, BigDecimal totalPrice, String couponCode,
+                                 BigDecimal couponDiscount) {
 }

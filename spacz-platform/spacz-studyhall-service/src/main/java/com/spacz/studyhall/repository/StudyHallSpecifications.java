@@ -2,6 +2,7 @@ package com.spacz.studyhall.repository;
 
 import com.spacz.studyhall.entity.Booking;
 import com.spacz.studyhall.entity.BookingStatus;
+import com.spacz.studyhall.entity.HoldType;
 import com.spacz.studyhall.entity.Seat;
 import com.spacz.studyhall.entity.SeatStatus;
 import com.spacz.studyhall.entity.Category;
@@ -157,7 +158,8 @@ public final class StudyHallSpecifications {
                     cb.or(
                             cb.equal(booking.get("status"), BookingStatus.CONFIRMED),
                             cb.and(cb.equal(booking.get("status"), BookingStatus.PENDING),
-                                    cb.greaterThan(booking.get("holdExpiresAt"), now))));
+                                    cb.or(cb.equal(booking.get("holdType"), HoldType.ONLINE_PAYMENT),
+                                            cb.greaterThan(booking.get("holdExpiresAt"), now)))));
 
             seatSub.select(seat.get("id")).where(
                     cb.equal(seat.get("studyHall"), root),

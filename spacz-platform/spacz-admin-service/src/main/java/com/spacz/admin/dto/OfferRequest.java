@@ -35,7 +35,9 @@ public record OfferRequest(
         @Schema(description = "Higher shows first; defaults to 0") Integer priority,
         @Schema(description = "ALL_USERS (default), STUDY_HALLS, USERS or VENDORS") com.spacz.admin.entity.Offer.TargetType targetType,
         @Schema(description = "Study hall / user / vendor IDs for a targeted offer")
-        @jakarta.validation.constraints.Size(max = 500) java.util.List<@NotNull Long> targetIds) {
+        @jakarta.validation.constraints.Size(max = 500) java.util.List<@NotNull Long> targetIds,
+        @Schema(description = "May coupons be combined with this offer? Off for a new offer; left out of an update = unchanged")
+        Boolean couponStackingAllowed) {
 
     @AssertTrue(message = "a targeted offer needs at least one study hall, user or vendor")
     @Schema(hidden = true)

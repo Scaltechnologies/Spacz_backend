@@ -4,18 +4,21 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.DefaultValue;
 import org.springframework.validation.annotation.Validated;
 
 import java.time.Duration;
 
 /**
  * @param sessionTtl online checkout session; past this the reconciliation sweep resolves or expires it
- * @param holdGrace  the booking's seat hold is extended to payment expiresAt + this
+ * @param holdGrace  unused (kept for existing configuration)
+ * @param maxPendingWait how long after the session a payment the gateway is still working on keeps its seat held
  * @param payAtHall  Pay-at-Hall session settings
  */
 @Validated
 @ConfigurationProperties(prefix = "spacz.payment")
 public record PaymentProperties(@NotNull Duration sessionTtl, @NotNull Duration holdGrace,
+                                @DefaultValue("30m") @NotNull Duration maxPendingWait,
                                 @Valid @NotNull PayAtHall payAtHall) {
 
     /**

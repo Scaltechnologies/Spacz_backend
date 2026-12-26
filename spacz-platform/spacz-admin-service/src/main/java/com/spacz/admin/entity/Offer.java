@@ -89,6 +89,10 @@ public class Offer {
     @Column(name = "applicable_plan", nullable = false, length = 10)
     private ApplicablePlan applicablePlan = ApplicablePlan.ANY;
 
+    /** May a coupon be used on top of this offer? Only when an admin explicitly said so. */
+    @Column(name = "coupon_stacking_allowed", nullable = false)
+    private boolean couponStackingAllowed;
+
     @Column(name = "first_booking_only", nullable = false)
     private boolean firstBookingOnly;
 

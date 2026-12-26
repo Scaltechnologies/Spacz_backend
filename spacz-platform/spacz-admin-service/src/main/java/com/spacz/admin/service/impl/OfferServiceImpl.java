@@ -64,9 +64,11 @@ public class OfferServiceImpl implements OfferService {
     @Transactional
     public OfferResponse update(AuthenticatedUser admin, Long id, OfferRequest request) {
         Offer offer = find(id);
+        boolean stacking = offer.isCouponStackingAllowed();
         apply(offer, request);
         offer = offerRepository.saveAndFlush(offer);
-        auditService.record(admin, AuditAction.OFFER_UPDATED, ENTITY, id, "Updated offer " + offer.getTitle());
+        auditService.record(admin, AuditAction.OFFER_UPDATED, ENTITY, id, "Updated offer " + offer.getTitle()
+                + (stacking == offer.isCouponStackingAllowed() ? "" : ": " + stackingText(offer)));
         return OfferResponse.from(offer, clock.instant());
     }
 
@@ -83,6 +85,20 @@ public class OfferServiceImpl implements OfferService {
             notifier.offerLive(offer);
         }
         return OfferResponse.from(offer, clock.instant());
+    }
+
+    @Override
+    @Transactional
+    public OfferResponse setCouponStacking(AuthenticatedUser admin, Long id, boolean allowed) {
+        Offer offer = find(id);
+        offer.setCouponStackingAllowed(allowed);
+        offer = offerRepository.saveAndFlush(offer);
+        auditService.record(admin, AuditAction.OFFER_UPDATED, ENTITY, id, "Updated offer " + offer.getTitle() + ": " + stackingText(offer));
+        return OfferResponse.from(offer, clock.instant());
+    }
+
+    private static String stackingText(Offer offer) {
+        return offer.isCouponStackingAllowed() ? "can be combined with coupons" : "cannot be combined with coupons";
     }
 
     @Override
@@ -117,6 +133,9 @@ public class OfferServiceImpl implements OfferService {
         offer.setMinBookingAmount(request.minBookingAmount());
         offer.setApplicablePlan(request.applicablePlan() != null ? request.applicablePlan() : Offer.ApplicablePlan.ANY);
         offer.setFirstBookingOnly(Boolean.TRUE.equals(request.firstBookingOnly()));
+        if (request.couponStackingAllowed() != null) {
+            offer.setCouponStackingAllowed(request.couponStackingAllowed());
+        }
         offer.setTerms(blankToNull(request.terms()));
         offer.setStartAt(request.startAt());
         offer.setEndAt(request.endAt());

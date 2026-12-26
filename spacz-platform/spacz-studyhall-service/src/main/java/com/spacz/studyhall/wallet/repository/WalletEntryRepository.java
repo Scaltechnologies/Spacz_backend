@@ -16,6 +16,12 @@ public interface WalletEntryRepository extends JpaRepository<WalletEntry, Long> 
 
     Optional<WalletEntry> findByPaymentIdAndType(Long paymentId, WalletEntryType type);
 
+    boolean existsByRefundId(Long refundId);
+
+    /** What was already taken back for earlier refunds of this payment (0 or negative). */
+    @Query("select coalesce(sum(e.amount), 0) from WalletEntry e where e.paymentId = :paymentId and e.type = :type")
+    BigDecimal sumByPaymentIdAndType(@Param("paymentId") Long paymentId, @Param("type") WalletEntryType type);
+
     Optional<WalletEntry> findByWithdrawalIdAndType(Long withdrawalId, WalletEntryType type);
 
     Page<WalletEntry> findByVendorIdOrderByCreatedAtDescIdDesc(Long vendorId, Pageable pageable);

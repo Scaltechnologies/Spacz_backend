@@ -62,23 +62,24 @@ spacz:
     zone: ${BUSINESS_TIME_ZONE:Asia/Kolkata}
   payment:
     session-ttl: ${PAYMENT_SESSION_TTL:10m}   # online checkout session (also capped at the seat hold); past this the reconciliation sweep resolves/expires it
+    max-pending-wait: ${PAYMENT_MAX_PENDING_WAIT:30m} # a payment the gateway is still working on keeps its seat this long after the session
     hold-grace: 0s                            # unused: payments no longer extend the seat hold
     gateway-config:
       cache-ttl-seconds: 60                   # admin-configured credentials cache
     mode-config:
       cache-ttl-seconds: 60                   # admin-configured PAYMENT_MODE cache
     reconcile:
-      interval-ms: 300000
+      interval-ms: 60000
     refund:
-      # TEMPORARILY DISABLED: no refunds are sent to the gateway until the refund integration is ready.
-      # Payments that need a refund wait in REFUND_PENDING and are processed once this is true.
+      # Off by default: requests, approvals and rejections work, but no money leaves until this is true.
+      # Approved refunds wait as PENDING and are sent to the gateway once it is switched on.
       enabled: ${PAYMENT_REFUNDS_ENABLED:false}
       interval-ms: 120000
     pay-at-hall:
-      session-ttl: ${PAY_AT_HALL_SESSION_TTL:4h}  # also capped at the end of the booking's start day
+      session-ttl: ${PAY_AT_HALL_SESSION_TTL:15m} # the seat is released after this unless the hall confirmed the payment
       max-code-attempts: 5
       lockout: 15m
-      expiry-sweep-interval-ms: 300000
+      expiry-sweep-interval-ms: 60000
   wallet:
     commission-percent: ${WALLET_COMMISSION_PERCENT:0}      # SPACZ commission on seat price - discount, per booking
     settlement-hold: ${WALLET_SETTLEMENT_HOLD:48h}          # online earnings are withdrawable after this

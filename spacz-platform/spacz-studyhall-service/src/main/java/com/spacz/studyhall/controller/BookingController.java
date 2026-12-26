@@ -24,6 +24,8 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Pageable;
@@ -31,9 +33,11 @@ import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -97,6 +101,26 @@ public class BookingController {
     public GroupQuoteResponse quoteGroup(@AuthenticationPrincipal AuthenticatedUser user,
                                          @Valid @RequestBody CreateGroupBookingRequest request) {
         return bookingService.quoteGroup(user.userId(), request);
+    }
+
+    @PutMapping("/{id}/coupon")
+    @PreAuthorize("hasRole('USER')")
+    @Operation(summary = "Apply a coupon to my held booking (replaces the current one)",
+            description = "Only while the seat is held and no payment is open. Returns the booking with its new price. "
+                    + "422 COUPON_* explains why a code can't be used; 409 PAYMENT_ALREADY_PROCESSING.")
+    public BookingResponse applyCoupon(@AuthenticationPrincipal AuthenticatedUser user, @PathVariable Long id,
+                                       @Valid @RequestBody ApplyCouponRequest request) {
+        return bookingService.changeCoupon(user.userId(), id, request.code());
+    }
+
+    @DeleteMapping("/{id}/coupon")
+    @PreAuthorize("hasRole('USER')")
+    @Operation(summary = "Remove the coupon from my held booking")
+    public BookingResponse removeCoupon(@AuthenticationPrincipal AuthenticatedUser user, @PathVariable Long id) {
+        return bookingService.changeCoupon(user.userId(), id, null);
+    }
+
+    public record ApplyCouponRequest(@NotBlank @Size(max = 30) String code) {
     }
 
     @GetMapping("/me")

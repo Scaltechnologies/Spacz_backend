@@ -1,25 +1,27 @@
 package com.spacz.studyhall.payment;
 
-import com.spacz.studyhall.payment.service.impl.PaymentServiceImpl;
+import com.spacz.studyhall.payment.gateway.PaymentGateway;
+import com.spacz.studyhall.refund.RefundRepository;
+import com.spacz.studyhall.refund.RefundService;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatCode;
 
-/**
- * Refunds are temporarily disabled (spacz.payment.refund.enabled defaults to false): the refund job finds nothing
- * and processRefund returns before touching the repository or the gateway (both are null here, so any access
- * would fail).
- */
+/** spacz.payment.refund.enabled defaults to false: nothing is even looked up, and no money can leave. */
 class RefundsDisabledTest {
 
     @Test
-    void noRefundIsStartedWhileRefundsAreDisabled() {
-        PaymentServiceImpl service = Mockito.mock(PaymentServiceImpl.class,
-                Mockito.withSettings().defaultAnswer(Mockito.CALLS_REAL_METHODS));
+    void noRefundIsExecutedWhileRefundsAreSwitchedOff() {
+        PaymentGateway gateway = Mockito.mock(PaymentGateway.class);
+        RefundRepository refunds = Mockito.mock(RefundRepository.class);
+        RefundService service = new RefundService(refunds, null, null, null, null, null, gateway, null, null, null, null,
+                Mockito.mock(PlatformTransactionManager.class));
 
-        assertThat(service.findRefundPendingIds()).isEmpty();
-        assertThatCode(() -> service.processRefund(42L)).doesNotThrowAnyException();
+        assertThat(service.isGatewayEnabled()).isFalse();
+        assertThat(service.findDueIds()).isEmpty();
+        service.process(42L);
+        Mockito.verifyNoInteractions(gateway, refunds);
     }
 }

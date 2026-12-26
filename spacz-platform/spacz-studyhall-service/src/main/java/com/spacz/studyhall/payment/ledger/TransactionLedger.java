@@ -2,6 +2,7 @@ package com.spacz.studyhall.payment.ledger;
 
 import com.spacz.studyhall.payment.entity.Payment;
 import com.spacz.studyhall.payment.entity.PaymentAttempt;
+import com.spacz.studyhall.refund.Refund;
 import com.spacz.studyhall.wallet.service.WalletLedger;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -9,14 +10,15 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
 
 /**
- * Writes the money ledger. Called only by PaymentServiceImpl, inside its transaction and under the payment
+ * Writes the money ledger. Called only by PaymentServiceImpl and RefundService, inside their transaction and under the payment
  * row lock, so a ledger row commits together with the payment status change it records. Every method is
- * idempotent: (payment_id, type) is unique and an existing row is returned rather than duplicated.
+ * idempotent: one PAYMENT row per payment and one REFUND row per refund; an existing row is returned, never duplicated.
  */
 @Slf4j
 @Component
@@ -54,31 +56,36 @@ public class TransactionLedger {
         });
     }
 
-    /** A full refund of this payment was initiated (the refund job completes it). */
+    /** A refund of (part of) this payment was approved: the money is owed back. The gateway completes it later. */
     @Transactional(propagation = Propagation.MANDATORY)
-    public PaymentTransaction recordRefundInitiated(Payment payment, PaymentAttempt capturedAttempt, String reason) {
-        return repository.findByPaymentIdAndType(payment.getId(), TransactionType.REFUND).orElseGet(() -> {
+    public PaymentTransaction recordRefundInitiated(Payment payment, Refund refund, PaymentAttempt capturedAttempt) {
+        return repository.findByRefundId(refund.getId()).orElseGet(() -> {
+            BigDecimal owedBefore = repository.findByPaymentIdAndTypeOrderByIdAsc(payment.getId(), TransactionType.REFUND)
+                    .stream().map(PaymentTransaction::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
             PaymentTransaction txn = repository.save(
                     withGateway(base(payment, TransactionType.REFUND, TransactionStatus.PENDING, clock.instant()),
                             capturedAttempt)
-                            .description(truncate(reason))
+                            .refundId(refund.getId())
+                            .bookingId(refund.getBookingId())
+                            .bookingReference(refund.getBookingReference())
+                            .amount(refund.getAmount())
+                            .description(truncate(refund.getReason()))
                             .build());
             log.info("Ledger {}: REFUND {} initiated for payment {}", txn.getTransactionReference(), txn.getAmount(),
                     payment.getId());
-            walletLedger.onRefundInitiated(payment);
+            walletLedger.onRefundInitiated(payment, refund, owedBefore);
             return txn;
         });
     }
 
-    /** The gateway accepted the refund. Creates the REFUND row first if it is missing. */
+    /** The gateway returned the money. Creates the REFUND row first if it is missing. */
     @Transactional(propagation = Propagation.MANDATORY)
-    public PaymentTransaction recordRefundCompleted(Payment payment, PaymentAttempt capturedAttempt,
-                                                    String gatewayRefundId) {
-        PaymentTransaction txn = recordRefundInitiated(payment, capturedAttempt, payment.getFailureReason());
+    public PaymentTransaction recordRefundCompleted(Payment payment, Refund refund, PaymentAttempt capturedAttempt) {
+        PaymentTransaction txn = recordRefundInitiated(payment, refund, capturedAttempt);
         if (txn.getStatus() != TransactionStatus.SUCCESS) {
             txn.setStatus(TransactionStatus.SUCCESS);
-            txn.setGatewayRefundId(gatewayRefundId);
-            txn.setCompletedAt(payment.getRefundedAt() != null ? payment.getRefundedAt() : clock.instant());
+            txn.setGatewayRefundId(refund.getGatewayRefundId());
+            txn.setCompletedAt(refund.getCompletedAt() != null ? refund.getCompletedAt() : clock.instant());
             repository.save(txn);
         }
         return txn;

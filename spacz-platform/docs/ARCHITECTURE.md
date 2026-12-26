@@ -240,12 +240,13 @@ it read-only.
 3. Expire stale holds on that seat.
 4. Overlap check.
 5. The server computes the price (seat → block → hall).
-6. The booking is saved as `PENDING` with a 15-minute hold. The PostgreSQL exclusion constraint
+6. The booking is saved as `PENDING` with a 10-minute hold. The PostgreSQL exclusion constraint
    `EXCLUDE USING gist (seat_id =, daterange &&) WHERE status IN (PENDING, CONFIRMED)` is the last
    line of defense.
 7. A successful **payment** (Razorpay, or Pay at Hall confirmed by the vendor) → `CONFIRMED`, in the same
    transaction as the payment, which creates or extends the student's **enrollment** in the hall
    ([PAYMENTS.md](PAYMENTS.md)). `POST /api/bookings/{id}/confirm` is an ADMIN override.
+   Choosing Pay at Hall holds the seat for 15 minutes; an online payment holds it until Razorpay reports the outcome.
 8. A scheduled job expires holds, completes finished bookings and ends lapsed enrollments.
 
 **Walk-in students.** `POST /api/studyhalls/{id}/enrollments {guestName|userId, seatId?}`. The seat

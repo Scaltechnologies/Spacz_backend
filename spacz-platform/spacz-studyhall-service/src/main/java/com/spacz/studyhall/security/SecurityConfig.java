@@ -81,6 +81,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.DELETE, "/api/studyhalls/**").hasAnyRole("VENDOR", "INCHARGE")
                         .requestMatchers(HttpMethod.POST, "/api/studyhalls/**").hasAnyRole("VENDOR", "INCHARGE")
                         .requestMatchers(HttpMethod.POST, "/api/bookings").hasRole("USER")
+                        .requestMatchers("/api/bookings/*/coupon", "/api/coupons/**", "/api/refunds", "/api/refunds/**")
+                                .hasRole("USER")
                         .requestMatchers(LEGACY_PARTNER_API).hasRole("VENDOR")
                         .requestMatchers(HttpMethod.GET, "/api/vendors/me/studyhalls", "/api/vendors/me/bookings",
                                 "/api/vendors/me/students").hasAnyRole("VENDOR", "INCHARGE")

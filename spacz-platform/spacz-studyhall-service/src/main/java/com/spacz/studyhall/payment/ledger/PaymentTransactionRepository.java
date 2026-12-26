@@ -11,5 +11,9 @@ public interface PaymentTransactionRepository extends JpaRepository<PaymentTrans
 
     Optional<PaymentTransaction> findByPaymentIdAndType(Long paymentId, TransactionType type);
 
+    Optional<PaymentTransaction> findByRefundId(Long refundId);
+
+    List<PaymentTransaction> findByPaymentIdAndTypeOrderByIdAsc(Long paymentId, TransactionType type);
+
     List<PaymentTransaction> findByBookingIdOrderByOccurredAtAscIdAsc(Long bookingId);
 }

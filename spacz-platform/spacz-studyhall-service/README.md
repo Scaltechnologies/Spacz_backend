@@ -29,7 +29,7 @@ folder). The platform `../.env` is imported automatically, so `POSTGRES_HOST_POR
 `STUDYHALL_DB_PASSWORD`, `JWT_SECRET` and `INTERNAL_API_KEY` match the containers. Stop the
 `studyhall-service` container first (or set `SERVER_PORT`) to free 8083. Env: DB vars, `JWT_SECRET`,
 `JWT_ISSUER`, `INTERNAL_API_KEY`, `USER_SERVICE_URL`, `ADMIN_SERVICE_URL`,
-`STUDYHALL_APPROVAL_REQUIRED` (true), `BOOKING_AUTO_CONFIRM` (false), `BOOKING_HOLD_DURATION` (15m),
+`STUDYHALL_APPROVAL_REQUIRED` (true), `BOOKING_AUTO_CONFIRM` (false), `BOOKING_HOLD_DURATION` (10m),
 `BUSINESS_TIME_ZONE` (Asia/Kolkata).
 
 **Tests:** 34. They cover state machines and price inheritance, booking rules (daily/monthly,

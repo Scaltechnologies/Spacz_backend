@@ -38,7 +38,7 @@ In the tables below:
 2. Load the seat map with `GET /api/studyhalls/{id}/seats?startDate=&endDate=`.
 3. Create the booking with `POST /api/bookings`. It starts as `PENDING` and holds the seat for 15 minutes. Use `holdExpiresAt` for the countdown.
 4. Take payment, using the `totalPrice` from the response. The server always sets the price.
-5. Call `POST /api/bookings/{id}/confirm` before the hold expires.
+5. The booking is confirmed by its payment ([PAYMENTS.md](PAYMENTS.md)); students cannot confirm it themselves.
 6. The student now appears as a member of the hall in `GET /api/users/me/enrollments`.
 
 Common booking errors:
@@ -46,7 +46,7 @@ Common booking errors:
 | Status | Error | What to do |
 |---|---|---|
 | 409 | `SEAT_UNAVAILABLE` | Someone else took the seat. Reload the seat map. |
-| 422 | `BOOKING_HOLD_EXPIRED` | The 15 minutes ran out. Book again. |
+| 422 | `BOOKING_HOLD_EXPIRED` | The time to pay ran out. Book again. |
 
 ### Booking request examples
 

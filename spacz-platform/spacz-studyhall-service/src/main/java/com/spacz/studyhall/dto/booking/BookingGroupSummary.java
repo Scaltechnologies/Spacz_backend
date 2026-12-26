@@ -13,7 +13,8 @@ import java.util.List;
  */
 public record BookingGroupSummary(String reference, Long primaryBookingId, List<Member> seats,
                                   BigDecimal baseAmount, BigDecimal discountAmount, BigDecimal platformCharges,
-                                  BigDecimal taxes, BigDecimal totalPrice) {
+                                  BigDecimal taxes, BigDecimal totalPrice, String couponCode,
+                                  BigDecimal couponDiscount) {
 
     public record Member(Long bookingId, String bookingReference, Long seatId, String seatNumber, BookingStatus status,
                          BigDecimal unitPrice, BigDecimal totalPrice) {

@@ -2,6 +2,7 @@ package com.spacz.studyhall.dto.booking;
 
 import com.spacz.studyhall.entity.BookingPlan;
 import com.spacz.studyhall.entity.BookingStatus;
+import com.spacz.studyhall.entity.HoldType;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -12,6 +13,9 @@ import java.time.LocalDate;
  * @param unitPrice price per day or per month at booking time
  * @param totalPrice baseAmount - discountAmount + platformCharges + taxes (all server-computed)
  * @param offerId    admin offer applied to the price, or null
+ * @param discountAmount offer discount plus {@code couponDiscount}
+ * @param replacedOfferTitle the automatic offer given up for the coupon (they cannot be combined), or null
+ * @param holdType   why the seat of a PENDING booking is held: only CHECKOUT and PAY_AT_HALL end at {@code holdExpiresAt}
  * @param groupReference set when this seat was booked together with others (one payment for all of them)
  */
 public record BookingResponse(Long id, String bookingReference, Long userId, Long studyHallId, String studyHallName,
@@ -21,13 +25,15 @@ public record BookingResponse(Long id, String bookingReference, Long userId, Lon
                               Instant confirmedAt, Instant cancelledAt, String cancellationReason, Instant createdAt,
                               Instant updatedAt, BigDecimal baseAmount, BigDecimal discountAmount, Long offerId,
                               String offerTitle, BigDecimal platformCharges, BigDecimal taxes,
-                              String groupReference, BookingGroupSummary group) {
+                              String groupReference, BookingGroupSummary group, HoldType holdType,
+                              String couponCode, BigDecimal couponDiscount, String replacedOfferTitle) {
 
     /** {@code group} is filled in where it is cheap to load (one booking, creation); lists carry only the reference. */
     public BookingResponse withGroup(BookingGroupSummary summary) {
         return new BookingResponse(id, bookingReference, userId, studyHallId, studyHallName, studyHallCity, seatId,
                 seatNumber, programId, programName, plan, startDate, endDate, units, unitPrice, totalPrice, status,
                 holdExpiresAt, confirmedAt, cancelledAt, cancellationReason, createdAt, updatedAt, baseAmount,
-                discountAmount, offerId, offerTitle, platformCharges, taxes, groupReference, summary);
+                discountAmount, offerId, offerTitle, platformCharges, taxes, groupReference, summary, holdType,
+                couponCode, couponDiscount, replacedOfferTitle);
     }
 }

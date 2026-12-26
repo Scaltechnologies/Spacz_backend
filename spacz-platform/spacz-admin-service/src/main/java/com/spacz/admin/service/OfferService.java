@@ -20,6 +20,9 @@ public interface OfferService {
 
     OfferResponse setActive(AuthenticatedUser admin, Long id, boolean active);
 
+    /** Allows or forbids coupons on top of this offer. */
+    OfferResponse setCouponStacking(AuthenticatedUser admin, Long id, boolean allowed);
+
     void archive(AuthenticatedUser admin, Long id);
 
     /** Offers live right now, highest priority first. */

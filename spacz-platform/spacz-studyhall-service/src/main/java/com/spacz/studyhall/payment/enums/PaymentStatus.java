@@ -6,10 +6,11 @@ import java.util.List;
  * ONLINE:      CREATED -> PENDING -> PROCESSING -> { SUCCESS | FAILED | CANCELLED | EXPIRED | REFUND_PENDING }
  * PAY_AT_HALL: PENDING -> [AWAITING_VENDOR_CONFIRMATION] -> { SUCCESS | CANCELLED | EXPIRED }
  *
- * SUCCESS is terminal and immutable. FAILED / CANCELLED / EXPIRED may go back to PENDING only via an
+ * SUCCESS is final: only a completed refund of the whole payment moves it on, to REFUNDED (a partly refunded
+ * payment stays SUCCESS with refundedAmount set). FAILED / CANCELLED / EXPIRED may go back to PENDING only via an
  * explicit retry (ONLINE), or forward to SUCCESS / REFUND_PENDING when the gateway later reports that
  * the money really was captured (a real charge is never discarded). REFUND_PENDING means money was
- * captured but the booking could not be confirmed (seat lost, duplicate payment, amount mismatch); only
+ * captured but the booking could not be confirmed (seat lost, duplicate payment, amount or price mismatch); only
  * the refund job moves it on, to REFUNDED.
  *
  * <p>The partial unique index uq_payments_one_open_per_booking (Flyway V12) lists the {@link #OPEN}
@@ -44,7 +45,8 @@ public enum PaymentStatus {
     }
 
     public boolean canTransitionTo(PaymentStatus next) {
-        if (this == SUCCESS || this == REFUNDED) return false;
+        if (this == SUCCESS) return next == REFUNDED;
+        if (this == REFUNDED) return false;
         if (this == next) return true;
         return switch (this) {
             case CREATED -> next == PENDING || next == CANCELLED || next == EXPIRED || next == FAILED;

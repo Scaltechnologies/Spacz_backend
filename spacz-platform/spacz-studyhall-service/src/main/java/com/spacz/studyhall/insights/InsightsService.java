@@ -103,10 +103,23 @@ public class InsightsService {
             Booking booking = bookings.get(t.getBookingId());
             BigDecimal commission = BigDecimal.ZERO, fees = BigDecimal.ZERO, taxes = BigDecimal.ZERO;
             if (booking != null) {
-                BigDecimal seatRevenue = nz(booking.getBaseAmount()).subtract(nz(booking.getDiscountAmount()));
-                commission = commissionPolicy.commission(seatRevenue, booking.getStudyHall());
-                fees = nz(booking.getPlatformCharges());
-                taxes = nz(booking.getTaxAmount());
+                // A multi-seat payment (or its full refund) covers every seat of the group.
+                List<Booking> covered = booking.isGrouped() && t.getAmount().compareTo(nz(booking.getTotalPrice())) > 0
+                        ? bookingRepository.findByGroupReferenceOrderByIdAsc(booking.getGroupReference()) : List.of(booking);
+                BigDecimal total = BigDecimal.ZERO;
+                for (Booking b : covered) {
+                    BigDecimal seatRevenue = nz(b.getBaseAmount()).subtract(nz(b.getDiscountAmount()));
+                    commission = commission.add(commissionPolicy.commission(seatRevenue, booking.getStudyHall()));
+                    fees = fees.add(nz(b.getPlatformCharges()));
+                    taxes = taxes.add(nz(b.getTaxAmount()));
+                    total = total.add(nz(b.getTotalPrice()));
+                }
+                if (t.getType() == TransactionType.REFUND && total.signum() > 0 && t.getAmount().compareTo(total) < 0) {
+                    BigDecimal part = t.getAmount().divide(total, 10, RoundingMode.HALF_UP);
+                    commission = commission.multiply(part);
+                    fees = fees.multiply(part);
+                    taxes = taxes.multiply(part);
+                }
             }
             if (t.getType() == TransactionType.PAYMENT) {
                 acc.payments++;
@@ -115,7 +128,7 @@ public class InsightsService {
                 acc.fees = acc.fees.add(fees);
                 acc.taxes = acc.taxes.add(taxes);
             } else {
-                // A refund returns the whole payment, including SPACZ's share of it.
+                // A refund also returns SPACZ's share of it (in proportion, for a partial refund).
                 acc.refunded = acc.refunded.add(t.getAmount());
                 acc.commission = acc.commission.subtract(commission);
                 acc.fees = acc.fees.subtract(fees);

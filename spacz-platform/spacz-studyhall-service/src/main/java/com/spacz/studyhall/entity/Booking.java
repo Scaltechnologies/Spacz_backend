@@ -77,28 +77,53 @@ public class Booking {
     @Column(name = "unit_price", nullable = false, precision = 10, scale = 2, updatable = false)
     private BigDecimal unitPrice;
 
-    @Column(name = "total_price", nullable = false, precision = 12, scale = 2, updatable = false)
+    @Column(name = "total_price", nullable = false, precision = 12, scale = 2)
     private BigDecimal totalPrice;
 
     /** unitPrice × units, before any discount. */
     @Column(name = "base_amount", nullable = false, precision = 12, scale = 2, updatable = false)
     private BigDecimal baseAmount;
 
-    @Column(name = "discount_amount", nullable = false, precision = 12, scale = 2, updatable = false)
+    @Column(name = "discount_amount", nullable = false, precision = 12, scale = 2)
     private BigDecimal discountAmount = BigDecimal.ZERO;
 
     @Column(name = "platform_charges", nullable = false, precision = 12, scale = 2, updatable = false)
     private BigDecimal platformCharges = BigDecimal.ZERO;
 
-    @Column(name = "tax_amount", nullable = false, precision = 12, scale = 2, updatable = false)
+    @Column(name = "tax_amount", nullable = false, precision = 12, scale = 2)
     private BigDecimal taxAmount = BigDecimal.ZERO;
 
     /** admin-service offer applied to this booking (no foreign key across services). */
-    @Column(name = "offer_id", updatable = false)
+    @Column(name = "offer_id")
     private Long offerId;
 
-    @Column(name = "offer_title", length = 120, updatable = false)
+    @Column(name = "offer_title", length = 120)
     private String offerTitle;
+
+    /** The offer that replaces {@code offerId} when a coupon is added or removed; see {@link PriceBreakdown}. */
+    @Column(name = "alternate_offer_id")
+    private Long alternateOfferId;
+
+    @Column(name = "alternate_offer_title", length = 120)
+    private String alternateOfferTitle;
+
+    @Column(name = "alternate_offer_discount", nullable = false, precision = 12, scale = 2)
+    private BigDecimal alternateOfferDiscount = BigDecimal.ZERO;
+
+    @Column(name = "coupon_id")
+    private Long couponId;
+
+    @Column(name = "coupon_code", length = 30)
+    private String couponCode;
+
+    /** The part of {@code discountAmount} that came from the coupon; the rest is the automatic offer. */
+    @Column(name = "coupon_discount", nullable = false, precision = 12, scale = 2)
+    private BigDecimal couponDiscount = BigDecimal.ZERO;
+
+    /** Why the seat of a PENDING booking is held, which decides how it is released. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "hold_type", nullable = false, length = 20)
+    private HoldType holdType = HoldType.CHECKOUT;
 
     @Column(name = "hold_expires_at")
     private Instant holdExpiresAt;
@@ -159,7 +184,7 @@ public class Booking {
         return booking;
     }
 
-    /** Applies the server-computed price (offer discount, platform fee, tax) to a new booking. */
+    /** Applies the server-computed price (offer and coupon discount, platform fee, tax) to an unpaid booking. */
     public void applyPricing(PriceBreakdown price) {
         this.baseAmount = price.baseAmount();
         this.discountAmount = price.discountAmount();
@@ -167,7 +192,19 @@ public class Booking {
         this.taxAmount = price.taxes();
         this.offerId = price.offerId();
         this.offerTitle = price.offerTitle();
+        PriceBreakdown.AppliedOffer alternate = price.alternateOffer();
+        this.alternateOfferId = alternate == null ? null : alternate.id();
+        this.alternateOfferTitle = alternate == null ? null : alternate.title();
+        this.alternateOfferDiscount = alternate == null ? BigDecimal.ZERO : alternate.discount();
+        this.couponId = price.couponId();
+        this.couponCode = price.couponCode();
+        this.couponDiscount = price.couponDiscount();
         this.totalPrice = price.total();
+    }
+
+    /** The automatic offer this booking gave up for its coupon, or null. */
+    public String getReplacedOfferTitle() {
+        return couponId != null && alternateOfferId != null && !alternateOfferId.equals(offerId) ? alternateOfferTitle : null;
     }
 
     public static long daysBetween(LocalDate startDate, LocalDate endDate) {
@@ -176,9 +213,13 @@ public class Booking {
 
     /** Days (DAILY) or whole months (MONTHLY) covered by the range. */
     public static long units(BookingPlan plan, LocalDate startDate, LocalDate endDate) {
-        return plan == BookingPlan.MONTHLY
-                ? ChronoUnit.MONTHS.between(startDate, endDate.plusDays(1))
-                : daysBetween(startDate, endDate);
+        if (plan != BookingPlan.MONTHLY) {
+            return daysBetween(startDate, endDate);
+        }
+        LocalDate until = endDate.plusDays(1);
+        long months = ChronoUnit.MONTHS.between(startDate, until);
+        // From the 29th to 31st into a shorter month (29 Dec + 2 months = 28 Feb) that counts a month too few.
+        return startDate.plusMonths(months).isBefore(until) ? months + 1 : months;
     }
 
     public long units() {
@@ -190,7 +231,8 @@ public class Booking {
     }
 
     public boolean isHoldExpired(Instant now) {
-        return status == BookingStatus.PENDING && holdExpiresAt != null && !holdExpiresAt.isAfter(now);
+        return status == BookingStatus.PENDING && holdType != HoldType.ONLINE_PAYMENT
+                && holdExpiresAt != null && !holdExpiresAt.isAfter(now);
     }
 
     public void confirm(Instant now) {
@@ -222,10 +264,26 @@ public class Booking {
         return status == BookingStatus.PENDING || status == BookingStatus.CONFIRMED || status == BookingStatus.COMPLETED;
     }
 
-    /** Keeps the seat held while a payment session is open. Never shortens a hold. */
-    public void extendHold(Instant until) {
-        if (status == BookingStatus.PENDING && (holdExpiresAt == null || until.isAfter(holdExpiresAt))) {
+    /** A gateway payment was opened: from now on only that payment's outcome releases the seat, not the clock. */
+    public void holdForOnlinePayment(Instant until) {
+        if (status == BookingStatus.PENDING) {
+            holdType = HoldType.ONLINE_PAYMENT;
             holdExpiresAt = until;
+        }
+    }
+
+    /** Pay at Hall was chosen: the seat is released at {@code until} unless the hall confirms the payment first. */
+    public void holdForPayAtHall(Instant until) {
+        if (status == BookingStatus.PENDING) {
+            holdType = HoldType.PAY_AT_HALL;
+            holdExpiresAt = until;
+        }
+    }
+
+    /** The gateway payment ended without success: back to a checkout hold for whatever time is left of it. */
+    public void endOnlinePaymentHold() {
+        if (status == BookingStatus.PENDING && holdType == HoldType.ONLINE_PAYMENT) {
+            holdType = HoldType.CHECKOUT;
         }
     }
 

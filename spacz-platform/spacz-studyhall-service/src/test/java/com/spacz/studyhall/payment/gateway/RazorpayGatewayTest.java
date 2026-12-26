@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.spacz.studyhall.payment.exception.PaymentException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
@@ -15,6 +16,7 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.HexFormat;
 
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
@@ -128,24 +130,77 @@ class RazorpayGatewayTest {
     }
 
     @Test
-    void ensureFullRefundReusesAnExistingRefund() {
-        server.expect(requestTo(BASE + "/payments/pay_1/refunds")).andExpect(method(HttpMethod.GET))
-                .andRespond(withSuccess("{\"items\":[]}", MediaType.APPLICATION_JSON));
-        server.expect(requestTo(BASE + "/payments/pay_1/refund")).andExpect(method(HttpMethod.POST))
-                .andRespond(withSuccess("{\"id\":\"rfnd_1\",\"status\":\"pending\",\"amount\":10000}", MediaType.APPLICATION_JSON));
-        assertThat(gateway.ensureFullRefund("pay_1", new BigDecimal("100.00"), "refund-1").getGatewayRefundId())
-                .isEqualTo("rfnd_1");
-        server.verify();
+    void findRefundRecognisesOurOwnRefundAndPrefersALiveOne() {
+        server.expect(requestTo(BASE + "/payments/pay_1/refunds?count=100")).andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("""
+                        {"items":[{"id":"rfnd_bad","status":"failed","amount":4000,"notes":{"refundReference":"RFD-A"}},
+                                  {"id":"rfnd_ok","status":"processed","amount":4000,"notes":{"refundReference":"RFD-A"}},
+                                  {"id":"rfnd_b","status":"processed","amount":6000,"notes":{"refundReference":"RFD-B"}}]}""",
+                        MediaType.APPLICATION_JSON));
+        GatewayRefund found = gateway.findRefund("pay_1", "RFD-A", null).orElseThrow();
+        assertThat(found.getGatewayRefundId()).isEqualTo("rfnd_ok");
+        assertThat(found.getState()).isEqualTo(GatewayRefund.State.PROCESSED);
+        assertThat(found.getAmount()).isEqualByComparingTo("40.00");
 
-        // Called again (e.g. the first run's commit failed): finds the refund, does NOT create another.
+        // Another seat's refund of the same payment is not ours; a refund of the whole amount is, whoever made it.
         server.reset();
-        server.expect(requestTo(BASE + "/payments/pay_1/refunds"))
-                .andRespond(withSuccess("{\"items\":[{\"id\":\"rfnd_failed\",\"status\":\"failed\"},"
-                        + "{\"id\":\"rfnd_1\",\"status\":\"processed\",\"amount\":10000}]}", MediaType.APPLICATION_JSON));
-        GatewayRefund again = gateway.ensureFullRefund("pay_1", new BigDecimal("100.00"), "refund-1");
-        assertThat(again.getGatewayRefundId()).isEqualTo("rfnd_1");
-        assertThat(again.getAmount()).isEqualByComparingTo("100.00");
-        server.verify();
+        String others = "{\"items\":[{\"id\":\"rfnd_x\",\"status\":\"pending\",\"amount\":10000,\"notes\":[]}]}";
+        server.expect(requestTo(BASE + "/payments/pay_1/refunds?count=100")).andRespond(withSuccess(others, MediaType.APPLICATION_JSON));
+        server.expect(requestTo(BASE + "/payments/pay_1/refunds?count=100")).andRespond(withSuccess(others, MediaType.APPLICATION_JSON));
+        assertThat(gateway.findRefund("pay_1", "RFD-C", null)).isEmpty();
+        assertThat(gateway.findRefund("pay_1", "RFD-C", new BigDecimal("100.00")).orElseThrow().getState())
+                .isEqualTo(GatewayRefund.State.PENDING);
+    }
+
+    @Test
+    void createRefundSendsPartialAmountsInPaiseWithAnIdempotencyKey() {
+        server.expect(requestTo(BASE + "/payments/pay_1/refund")).andExpect(method(HttpMethod.POST))
+                .andExpect(header("X-Refund-Idempotency", "RFD-A-1"))
+                .andExpect(jsonPath("$.amount").value(4050))
+                .andExpect(jsonPath("$.receipt").value("RFD-A-1"))
+                .andExpect(jsonPath("$.notes.refundReference").value("RFD-A"))
+                .andRespond(withSuccess("{\"id\":\"rfnd_1\",\"status\":\"pending\",\"amount\":4050}", MediaType.APPLICATION_JSON));
+        GatewayRefund refund = gateway.createRefund("pay_1", new BigDecimal("40.50"), "RFD-A", "RFD-A-1");
+        assertThat(refund.getState()).as("pending is not refunded").isEqualTo(GatewayRefund.State.PENDING);
+
+        server.reset(); // the whole payment: no amount, the gateway returns everything it captured
+        server.expect(requestTo(BASE + "/payments/pay_1/refund")).andExpect(jsonPath("$.amount").doesNotExist())
+                .andRespond(withSuccess("{\"id\":\"rfnd_2\",\"status\":\"processed\",\"amount\":10000}", MediaType.APPLICATION_JSON));
+        assertThat(gateway.createRefund("pay_1", null, "RFD-B", "RFD-B-1").getState()).isEqualTo(GatewayRefund.State.PROCESSED);
+    }
+
+    @Test
+    void aRefusedRefundIsFailedButAnUnclearAnswerIsNot() {
+        server.expect(requestTo(BASE + "/payments/pay_1/refund")).andRespond(withStatus(HttpStatus.BAD_REQUEST)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body("{\"error\":{\"code\":\"BAD_REQUEST_ERROR\",\"description\":\"Insufficient balance\"}}"));
+        GatewayRefund refused = gateway.createRefund("pay_1", null, "RFD-A", "RFD-A-1");
+        assertThat(refused.getState()).isEqualTo(GatewayRefund.State.FAILED);
+        assertThat(refused.getFailureReason()).isEqualTo("Insufficient balance");
+
+        for (var answer : java.util.Map.of(HttpStatus.BAD_GATEWAY, "x", HttpStatus.CONFLICT, "in progress",
+                HttpStatus.UNAUTHORIZED, "x", HttpStatus.BAD_REQUEST, "Duplicate receipt found for this refund request.").entrySet()) {
+            server.reset();
+            server.expect(requestTo(BASE + "/payments/pay_1/refund")).andRespond(withStatus(answer.getKey())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body("{\"error\":{\"description\":\"" + answer.getValue() + "\"}}"));
+            assertThatThrownBy(() -> gateway.createRefund("pay_1", null, "RFD-A", "RFD-A-1"))
+                    .as(answer.toString()).isInstanceOf(PaymentException.class);
+        }
+    }
+
+    @Test
+    void refundWebhooksAreAboutTheRefundNotThePayment() throws Exception {
+        String raw = "{\"event\":\"refund.processed\",\"payload\":{\"refund\":{\"entity\":{\"id\":\"rfnd_1\",\"payment_id\":\"pay_1\","
+                + "\"amount\":4050,\"status\":\"processed\",\"notes\":{\"refundReference\":\"RFD-A\"}}},"
+                + "\"payment\":{\"entity\":{\"id\":\"pay_1\",\"order_id\":\"order_1\",\"status\":\"captured\",\"amount\":10000}}}}";
+        WebhookVerificationResult result = gateway.verifyAndParseWebhook(raw, hmac(raw, "hook_secret"));
+        assertThat(result.getRefund().getGatewayRefundId()).isEqualTo("rfnd_1");
+        assertThat(result.getRefund().getGatewayPaymentId()).isEqualTo("pay_1");
+        assertThat(result.getRefund().getRefundReference()).isEqualTo("RFD-A");
+        assertThat(result.getRefund().getState()).isEqualTo(GatewayRefund.State.PROCESSED);
+        assertThat(result.getGatewayEventId()).contains("rfnd_1", "refund.processed");
+        assertThat(gateway.verifyAndParseWebhook(raw, "forged").isSignatureValid()).isFalse();
     }
 
     @Test

@@ -81,6 +81,16 @@ public class AdminOfferController {
         return offerService.setActive(admin, id, request.active());
     }
 
+    public record CouponStackingRequest(@jakarta.validation.constraints.NotNull Boolean allowed) {
+    }
+
+    @PatchMapping("/{id}/coupon-stacking")
+    @Operation(summary = "Allow / forbid combining coupons with this offer")
+    public OfferResponse setCouponStacking(@AuthenticationPrincipal AuthenticatedUser admin, @PathVariable Long id,
+                                           @Valid @RequestBody CouponStackingRequest request) {
+        return offerService.setCouponStacking(admin, id, request.allowed());
+    }
+
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @Operation(summary = "Archive an offer (soft delete; it disappears everywhere)")

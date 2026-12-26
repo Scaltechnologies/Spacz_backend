@@ -11,5 +11,7 @@ public class WebhookVerificationResult {
     String gatewayEventId;
     String eventType;
     GatewayStatusResult status;
+    /** Set for refund.* events only: those are about a refund, never about the payment's own outcome. */
+    GatewayRefund refund;
     String rawJson;
 }

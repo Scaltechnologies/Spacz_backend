@@ -24,6 +24,7 @@ public final class PaymentAdminViews {
     public record PaymentView(Long paymentId, Long bookingId, String bookingReference, Long userId, Long vendorId,
                               PaymentMethod paymentMethod, PaymentStatus status, BigDecimal amount, String currency,
                               String failureReason, Instant expiresAt, String gatewayRefundId, Instant refundedAt,
-                              Instant createdAt, Instant updatedAt, java.util.List<AttemptView> attempts) {
+                              Instant createdAt, Instant updatedAt, java.util.List<AttemptView> attempts,
+                              BigDecimal refundedAmount) {
     }
 }

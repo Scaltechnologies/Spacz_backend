@@ -36,6 +36,8 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
 
     List<Payment> findByBookingIdOrderByCreatedAtDescIdDesc(Long bookingId);
 
+    boolean existsByBookingIdAndUserIdAndStatus(Long bookingId, Long userId, PaymentStatus status);
+
     boolean existsByBookingIdAndStatusAndIdNot(Long bookingId, PaymentStatus status, Long id);
 
     /** Sweep targets: sessions of one method still open past their TTL. */

@@ -8,10 +8,12 @@ import java.time.Instant;
  *
  * @param discountType   PERCENTAGE or FLAT
  * @param applicablePlan ANY, DAILY or MONTHLY
+ * @param couponStackingAllowed an admin explicitly allowed coupons on top of this offer (absent = false)
  */
 public record OfferDto(Long id, String title, String discountType, BigDecimal discountValue, BigDecimal maxDiscount,
                        BigDecimal minBookingAmount, String applicablePlan, boolean firstBookingOnly, Instant startAt,
-                       Instant endAt, String targetType, java.util.List<Long> targetIds) {
+                       Instant endAt, String targetType, java.util.List<Long> targetIds,
+                       boolean couponStackingAllowed) {
 
     /**
      * Who the offer is for. ALL_USERS (or no target, for offers created before targeting): every booking;

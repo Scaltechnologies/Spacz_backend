@@ -14,7 +14,9 @@ import com.spacz.studyhall.dto.booking.VendorBookingResponse;
 import com.spacz.studyhall.dto.enrollment.StudentInfo;
 import com.spacz.studyhall.entity.Booking;
 import com.spacz.studyhall.entity.BookingPlan;
+import com.spacz.studyhall.coupon.CouponService;
 import com.spacz.studyhall.entity.BookingStatus;
+import com.spacz.studyhall.entity.HoldType;
 import com.spacz.studyhall.entity.Program;
 import com.spacz.studyhall.entity.Seat;
 import com.spacz.studyhall.entity.SeatStatus;
@@ -26,6 +28,9 @@ import com.spacz.studyhall.exception.SpaczException;
 import com.spacz.studyhall.history.ActorType;
 import com.spacz.studyhall.history.BookingStatusChangedEvent;
 import com.spacz.studyhall.mapper.BookingMapper;
+import com.spacz.studyhall.payment.enums.PaymentStatus;
+import com.spacz.studyhall.payment.repository.PaymentRepository;
+import com.spacz.studyhall.refund.CancellationPolicyService;
 import com.spacz.studyhall.repository.BookingRepository;
 import com.spacz.studyhall.repository.BookingSpecifications;
 import com.spacz.studyhall.repository.ProgramRepository;
@@ -42,6 +47,7 @@ import com.spacz.studyhall.transfer.TransferStatus;
 import com.spacz.studyhall.transfer.TransferViews.OwnershipChange;
 import com.spacz.studyhall.service.support.VendorAccess;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import jakarta.persistence.PersistenceContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -91,6 +97,10 @@ public class BookingServiceImpl implements BookingService {
     private final Clock clock;
     private final BookingPricing pricing;
     private final BookingTransferRepository transferRepository;
+    private final CouponService coupons;
+    private final CancellationPolicyService cancellationPolicy;
+
+    private final PaymentRepository paymentRepository;
 
     /** Field-injected (not a constructor argument) so unit tests can build the service positionally. */
     @PersistenceContext
@@ -131,7 +141,11 @@ public class BookingServiceImpl implements BookingService {
 
         Booking booking = Booking.hold(newReference(), userId, seat, program, plan, start, end, unitPrice,
                 now.plus(properties.holdDuration()));
-        booking.applyPricing(pricing.price(userId, hall.getId(), hall.getVendor().getVendorId(), plan, start, end, unitPrice, now));
+        PriceBreakdown price = pricing.price(userId, hall.getId(), hall.getVendor().getVendorId(), plan, start, end, unitPrice, now);
+        CouponService.Applied coupon = request.hasCoupon()
+                ? coupons.lockAndApply(request.couponCode(), new CouponService.Basket(userId, hall.getId(), plan, List.of(price)), now)
+                : null;
+        booking.applyPricing(coupon == null ? price : coupon.prices().get(0));
         if (properties.autoConfirm()) {
             // Dev/demo only: bypasses payment entirely. BOOKING_AUTO_CONFIRM must be false wherever payments are used.
             booking.confirm(now);
@@ -142,6 +156,9 @@ public class BookingServiceImpl implements BookingService {
             // Exclusion constraint: another transaction booked this seat for overlapping dates.
             throw new ConflictException("SEAT_UNAVAILABLE",
                     "Seat " + seat.getSeatNumber() + " is already booked for some of the selected dates");
+        }
+        if (coupon != null) {
+            coupons.reserve(coupon, booking, now);
         }
         log.info("Booking {} created: user {} seat {} {} {}..{} ({})", booking.getBookingReference(), userId,
                 seat.getId(), plan, start, end, booking.getStatus());
@@ -187,14 +204,21 @@ public class BookingServiceImpl implements BookingService {
 
         String groupReference = newGroupReference();
         Instant holdUntil = now.plus(properties.holdDuration());
+        List<PriceBreakdown> prices = new ArrayList<>();
+        for (int i = 0; i < seats.size(); i++) {
+            prices.add(pricing.price(userId, hall.getId(), hall.getVendor().getVendorId(), plan, start, end,
+                    unitPrices.get(i), now, i == 0));
+        }
+        CouponService.Applied coupon = request.forSeat(null).hasCoupon()
+                ? coupons.lockAndApply(request.couponCode(), new CouponService.Basket(userId, hall.getId(), plan, prices), now)
+                : null;
         List<Booking> created = new ArrayList<>();
         for (int i = 0; i < seats.size(); i++) {
             Seat seat = seats.get(i);
             Booking booking = Booking.hold(newReference(), userId, seat, program, plan, start, end, unitPrices.get(i),
                     holdUntil);
             booking.joinGroup(groupReference);
-            booking.applyPricing(pricing.price(userId, hall.getId(), hall.getVendor().getVendorId(), plan, start, end,
-                    unitPrices.get(i), now, i == 0));
+            booking.applyPricing((coupon == null ? prices : coupon.prices()).get(i));
             if (properties.autoConfirm()) {
                 booking.confirm(now); // dev/demo only, as for single bookings
             }
@@ -204,6 +228,9 @@ public class BookingServiceImpl implements BookingService {
                 throw new ConflictException("SEAT_UNAVAILABLE",
                         "Seat " + seat.getSeatNumber() + " is already booked for some of the selected dates");
             }
+        }
+        if (coupon != null) {
+            coupons.reserve(coupon, created.get(0), now); // one use for the whole group
         }
         String seatList = seats.stream().map(Seat::getSeatNumber).collect(Collectors.joining(", "));
         log.info("Group booking {} created: user {} seats {} {} {}..{}", groupReference, userId, seatList, plan, start, end);
@@ -241,16 +268,24 @@ public class BookingServiceImpl implements BookingService {
             unitPrices.add(bookableUnitPrice(seat, request.studyHallId(), plan));
         }
         checkGroupAvailability(userId, hall, seats, start, end, now);
+        List<PriceBreakdown> prices = new ArrayList<>();
+        for (int i = 0; i < seats.size(); i++) {
+            prices.add(pricing.price(userId, hall.getId(), hall.getVendor().getVendorId(), plan, start, end,
+                    unitPrices.get(i), now, i == 0));
+        }
+        CouponService.Applied coupon = request.forSeat(null).hasCoupon()
+                ? coupons.preview(request.couponCode(), new CouponService.Basket(userId, hall.getId(), plan, prices), now)
+                : null;
         BigDecimal base = BigDecimal.ZERO, discount = BigDecimal.ZERO, fees = BigDecimal.ZERO, taxes = BigDecimal.ZERO,
                 total = BigDecimal.ZERO;
         long units = 0;
         for (int i = 0; i < seats.size(); i++) {
             Seat seat = seats.get(i);
-            PriceBreakdown price = pricing.price(userId, hall.getId(), hall.getVendor().getVendorId(), plan, start, end,
-                    unitPrices.get(i), now, i == 0);
+            PriceBreakdown price = (coupon == null ? prices : coupon.prices()).get(i);
             quotes.add(new BookingQuoteResponse(hall.getId(), hall.getName(), seat.getId(), seat.getSeatNumber(), plan,
                     start, end, price.units(), price.unitPrice(), price.baseAmount(), price.discountAmount(),
-                    price.offerId(), price.offerTitle(), price.platformCharges(), price.taxes(), price.total()));
+                    price.offerId(), price.offerTitle(), price.platformCharges(), price.taxes(), price.total(),
+                    price.couponCode(), price.couponDiscount(), price.replacedOfferTitle()));
             units = price.units();
             base = base.add(price.baseAmount());
             discount = discount.add(price.discountAmount());
@@ -259,7 +294,8 @@ public class BookingServiceImpl implements BookingService {
             total = total.add(price.total());
         }
         return new GroupQuoteResponse(hall.getId(), hall.getName(), plan, start, end, units, quotes, base, discount,
-                fees, taxes, total);
+                fees, taxes, total, coupon == null ? null : coupon.coupon().getCode(),
+                coupon == null ? BigDecimal.ZERO : coupon.discount());
     }
 
     @Override
@@ -314,9 +350,14 @@ public class BookingServiceImpl implements BookingService {
         checkAvailability(userId, seat, start, end, now);
 
         PriceBreakdown price = pricing.price(userId, hall.getId(), hall.getVendor().getVendorId(), plan, start, end, unitPrice, now);
+        if (request.hasCoupon()) {
+            price = coupons.preview(request.couponCode(),
+                    new CouponService.Basket(userId, hall.getId(), plan, List.of(price)), now).prices().get(0);
+        }
         return new BookingQuoteResponse(hall.getId(), hall.getName(), seat.getId(), seat.getSeatNumber(), plan, start,
                 end, price.units(), price.unitPrice(), price.baseAmount(), price.discountAmount(), price.offerId(),
-                price.offerTitle(), price.platformCharges(), price.taxes(), price.total());
+                price.offerTitle(), price.platformCharges(), price.taxes(), price.total(), price.couponCode(),
+                price.couponDiscount(), price.replacedOfferTitle());
     }
 
     /** The seat must belong to the hall, the hall and seat must be bookable online, and the plan offered. */
@@ -374,17 +415,18 @@ public class BookingServiceImpl implements BookingService {
      */
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
-    public PaidConfirmation confirmAfterPayment(Long bookingId, Long paymentId, ActorType actorType, Long actorId) {
+    public PaidConfirmation confirmAfterPayment(Long bookingId, Long paymentId, BigDecimal paidAmount,
+                                                ActorType actorType, Long actorId) {
         Booking booking = bookingRepository.findDetailed(bookingId)
                 .orElseThrow(() -> new ResourceNotFoundException("Booking", bookingId));
         if (booking.isGrouped()) {
-            return confirmGroupAfterPayment(booking.getGroupReference(), paymentId, actorType, actorId);
+            return confirmGroupAfterPayment(booking.getGroupReference(), paymentId, paidAmount, actorType, actorId);
         }
         Seat seat = seatRepository.findByIdForUpdate(booking.getSeat().getId())
                 .orElseThrow(() -> new ResourceNotFoundException("Seat", booking.getSeat().getId()));
         // Re-read under the seat lock: the lifecycle job may have expired the hold meanwhile.
         entityManager.flush(); // refresh discards unflushed changes
-        entityManager.refresh(booking);
+        entityManager.refresh(booking, LockModeType.PESSIMISTIC_WRITE);
         Instant now = clock.instant();
         switch (booking.getStatus()) {
             case CONFIRMED, COMPLETED -> {
@@ -408,6 +450,10 @@ public class BookingServiceImpl implements BookingService {
                 // PENDING (even past its hold): its row still occupies the seat, nobody else could book it.
             }
         }
+        PaidConfirmation refused = checkPriceAndCoupon(booking, booking.getTotalPrice(), paidAmount, now);
+        if (refused != null) {
+            return refused;
+        }
         BookingStatus previous = booking.getStatus();
         booking.confirmAfterPayment(now);
         bookingRepository.saveAndFlush(booking);
@@ -422,15 +468,15 @@ public class BookingServiceImpl implements BookingService {
      * One payment pays every seat of the group: all seats still part of it are confirmed together, or none is
      * (SEAT_LOST → the caller refunds the whole payment). Seats are locked in ID order, as at creation.
      */
-    private PaidConfirmation confirmGroupAfterPayment(String groupReference, Long paymentId, ActorType actorType,
-                                                      Long actorId) {
+    private PaidConfirmation confirmGroupAfterPayment(String groupReference, Long paymentId, BigDecimal paidAmount,
+                                                      ActorType actorType, Long actorId) {
         List<Booking> members = bookingRepository.findByGroupReferenceOrderByIdAsc(groupReference);
         List<Booking> bySeat = members.stream().sorted(Comparator.comparing(b -> b.getSeat().getId())).toList();
         for (Booking member : bySeat) {
             seatRepository.findByIdForUpdate(member.getSeat().getId());
         }
         entityManager.flush();
-        members.forEach(entityManager::refresh);
+        members.forEach(member -> entityManager.refresh(member, LockModeType.PESSIMISTIC_WRITE)); // in ID order
         Instant now = clock.instant();
 
         if (members.stream().allMatch(b -> b.getStatus() == BookingStatus.CONFIRMED
@@ -460,6 +506,11 @@ public class BookingServiceImpl implements BookingService {
                 }
             }
         }
+        BigDecimal price = members.stream().map(Booking::getTotalPrice).reduce(BigDecimal.ZERO, BigDecimal::add);
+        PaidConfirmation refused = checkPriceAndCoupon(members.get(0), price, paidAmount, now);
+        if (refused != null) {
+            return refused;
+        }
         for (Booking member : members) {
             if (member.getStatus() == BookingStatus.CONFIRMED || member.getStatus() == BookingStatus.COMPLETED) {
                 continue;
@@ -475,10 +526,105 @@ public class BookingServiceImpl implements BookingService {
         return PaidConfirmation.CONFIRMED;
     }
 
+    /**
+     * The money must match what the booking costs now (its coupon may have been changed after this payment was
+     * started), and a coupon use that was given back when the hold lapsed must still be available.
+     */
+    private PaidConfirmation checkPriceAndCoupon(Booking primary, BigDecimal price, BigDecimal paidAmount, Instant now) {
+        if (paidAmount != null && price.compareTo(paidAmount) != 0) {
+            return PaidConfirmation.PRICE_CHANGED;
+        }
+        return coupons.canStillRedeem(primary, now) ? null : PaidConfirmation.COUPON_UNAVAILABLE;
+    }
+
+    // ── Seat holds of a booking being paid for ─────────────────────────────────
+
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
-    public void extendHoldForPayment(Long bookingId, Instant until) {
-        bookingRepository.findById(bookingId).ifPresent(booking -> booking.extendHold(until));
+    public List<Booking> lockForPayment(Long primaryBookingId) {
+        Booking primary = bookingRepository.findDetailed(primaryBookingId)
+                .orElseThrow(() -> new ResourceNotFoundException("Booking", primaryBookingId));
+        List<Booking> members = primary.isGrouped()
+                ? bookingRepository.findByGroupReferenceOrderByIdAsc(primary.getGroupReference()) : List.of(primary);
+        entityManager.flush();
+        members.forEach(member -> entityManager.refresh(member, LockModeType.PESSIMISTIC_WRITE));
+        return members;
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void holdForOnlinePayment(Long primaryBookingId, Instant until) {
+        lockForPayment(primaryBookingId).forEach(booking -> booking.holdForOnlinePayment(until));
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void holdForPayAtHall(Long primaryBookingId, Instant until) {
+        lockForPayment(primaryBookingId).forEach(booking -> booking.holdForPayAtHall(until));
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void endOnlinePaymentHold(Long primaryBookingId) {
+        List<Booking> members = lockForPayment(primaryBookingId);
+        members.forEach(Booking::endOnlinePaymentHold);
+        expireLapsed(members, "Seat released: the online payment did not succeed and the hold time is over");
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void expirePayAtHallHold(Long primaryBookingId) {
+        List<Booking> members = lockForPayment(primaryBookingId);
+        members.stream().filter(b -> b.getHoldType() == HoldType.PAY_AT_HALL)
+                .forEach(b -> b.holdForPayAtHall(clock.instant()));
+        expireLapsed(members, PAY_AT_HALL_LAPSED);
+    }
+
+    private static final String PAY_AT_HALL_LAPSED = "Seat released: not paid at the hall in time";
+
+    private void expireLapsed(List<Booking> members, String reason) {
+        Instant now = clock.instant();
+        for (Booking booking : members) {
+            if (booking.isHoldExpired(now)) {
+                booking.expire();
+                bookingRepository.saveAndFlush(booking);
+                recordStatus(booking, BookingStatus.PENDING, ActorType.SYSTEM, null, null, reason);
+                publish(booking, "BOOKING_EXPIRED", "Seat hold for booking " + booking.getBookingReference() + " expired");
+            }
+        }
+    }
+
+    /** Student changes the coupon of a held booking ({@code code} null = remove it). One use covers a whole group. */
+    @Override
+    @Transactional
+    public BookingResponse changeCoupon(Long userId, Long bookingId, String code) {
+        Booking asked = ownBooking(userId, bookingId);
+        List<Booking> members = lockForPayment(paymentBookingId(bookingId));
+        Instant now = clock.instant();
+        if (members.stream().anyMatch(b -> b.getStatus() != BookingStatus.PENDING || b.isHoldExpired(now))) {
+            throw new BusinessRuleException("BOOKING_NOT_PAYABLE", "The coupon can only be changed while your seat is held for payment");
+        }
+        if (paymentRepository.findFirstByBookingIdAndStatusIn(members.get(0).getId(), PaymentStatus.OPEN).isPresent()) {
+            throw new ConflictException("PAYMENT_ALREADY_PROCESSING",
+                    "A payment for this booking is open. Cancel it before changing the coupon.");
+        }
+        coupons.release(members.get(0).getId(), CouponService.REMOVED);
+        List<PriceBreakdown> prices = members.stream().map(pricing::withoutCoupon).toList();
+        CouponService.Applied applied = null;
+        if (code != null) {
+            Booking primary = members.get(0);
+            applied = coupons.lockAndApply(code, new CouponService.Basket(userId, primary.getStudyHall().getId(),
+                    primary.getPlan(), prices), now);
+            prices = applied.prices();
+        }
+        for (int i = 0; i < members.size(); i++) {
+            members.get(i).applyPricing(prices.get(i));
+            bookingRepository.saveAndFlush(members.get(i));
+        }
+        if (applied != null) {
+            coupons.reserve(applied, members.get(0), now);
+        }
+        return withGroup(asked);
     }
 
     @Override
@@ -491,6 +637,9 @@ public class BookingServiceImpl implements BookingService {
         }
         BookingStatus previous = booking.getStatus();
         String cleanReason = reason == null || reason.isBlank() ? null : reason.trim();
+        if (previous == BookingStatus.CONFIRMED && booking.getStartDate().isAfter(today())) {
+            cancellationPolicy.requireCancellable(booking);
+        }
         booking.cancel(cleanReason, clock.instant(), today());
         bookingRepository.saveAndFlush(booking);
         recordStatus(booking, previous, ActorType.USER, userId, null,
@@ -592,14 +741,19 @@ public class BookingServiceImpl implements BookingService {
     @Override
     @Transactional
     public int expireHolds(int batchSize) {
-        List<Booking> expired = bookingRepository.findExpiredHolds(BookingStatus.PENDING, clock.instant(),
-                PageRequest.of(0, batchSize));
-        expired.forEach(booking -> {
-            booking.expire();
-            recordStatus(booking, BookingStatus.PENDING, ActorType.SYSTEM, null, null, "Seat hold expired without payment");
-            publish(booking, "BOOKING_EXPIRED", "Seat hold for booking " + booking.getBookingReference() + " expired");
-        });
-        return expired.size();
+        Instant now = clock.instant();
+        int expired = 0;
+        for (Long id : bookingRepository.findExpiredHoldIds(BookingStatus.PENDING, now, PageRequest.of(0, batchSize))) {
+            // Guarded update: a payment that confirmed the booking, or opened online, a moment ago wins.
+            if (bookingRepository.expireIfStale(id, now, BookingStatus.PENDING, BookingStatus.EXPIRED) == 1) {
+                Booking booking = bookingRepository.findById(id).orElseThrow();
+                recordStatus(booking, BookingStatus.PENDING, ActorType.SYSTEM, null, null,
+                        booking.getHoldType() == HoldType.PAY_AT_HALL ? PAY_AT_HALL_LAPSED : "Seat hold expired without payment");
+                publish(booking, "BOOKING_EXPIRED", "Seat hold for booking " + booking.getBookingReference() + " expired");
+                expired++;
+            }
+        }
+        return expired;
     }
 
     @Override

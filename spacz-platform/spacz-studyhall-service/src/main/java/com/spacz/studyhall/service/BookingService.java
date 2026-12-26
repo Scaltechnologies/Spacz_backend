@@ -50,7 +50,11 @@ public interface BookingService {
         /** Already CONFIRMED / COMPLETED (e.g. a second payment, or an earlier admin confirmation). */
         ALREADY_CONFIRMED,
         /** Cancelled, or expired and the seat (or the student's slot in the hall) was taken meanwhile. */
-        SEAT_LOST
+        SEAT_LOST,
+        /** The booking's price is no longer the amount that was paid (its coupon changed after the payment started). */
+        PRICE_CHANGED,
+        /** The hold lapsed, its coupon use was given back, and the coupon has been used up since. */
+        COUPON_UNAVAILABLE
     }
 
     /**
@@ -59,11 +63,26 @@ public interface BookingService {
      * {@code actorType}/{@code actorId} (the confirming vendor for Pay at Hall, else SYSTEM) go into the
      * booking's status history.
      */
-    PaidConfirmation confirmAfterPayment(Long bookingId, Long paymentId,
+    PaidConfirmation confirmAfterPayment(Long bookingId, Long paymentId, java.math.BigDecimal paidAmount,
                                          com.spacz.studyhall.history.ActorType actorType, Long actorId);
 
-    /** Keeps a PENDING booking's seat held until {@code until} while a payment session is open. */
-    void extendHoldForPayment(Long bookingId, java.time.Instant until);
+    /** Row-locks and re-reads a booking and the seats booked with it, oldest first. Caller has a transaction. */
+    java.util.List<com.spacz.studyhall.entity.Booking> lockForPayment(Long primaryBookingId);
+
+    /** An online payment was opened: its outcome releases the seats, not the clock. */
+    void holdForOnlinePayment(Long primaryBookingId, java.time.Instant until);
+
+    /** Pay at Hall was chosen: the seats are released at {@code until} unless the hall confirms the payment. */
+    void holdForPayAtHall(Long primaryBookingId, java.time.Instant until);
+
+    /** The online payment ended without success: back to the checkout hold, released at once if its time is over. */
+    void endOnlinePaymentHold(Long primaryBookingId);
+
+    /** The Pay at Hall time is over: releases the seats now. */
+    void expirePayAtHallHold(Long primaryBookingId);
+
+    /** Applies ({@code code}) or removes (null) the coupon of a held booking that has no open payment. */
+    BookingResponse changeCoupon(Long userId, Long bookingId, String code);
 
     BookingResponse cancel(Long userId, Long bookingId, String reason);
 

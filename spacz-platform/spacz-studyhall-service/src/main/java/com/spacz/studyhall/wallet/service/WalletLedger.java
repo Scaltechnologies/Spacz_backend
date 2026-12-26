@@ -5,6 +5,7 @@ import com.spacz.studyhall.entity.Booking;
 import com.spacz.studyhall.payment.entity.Payment;
 import com.spacz.studyhall.payment.enums.PaymentMethod;
 import com.spacz.studyhall.payment.enums.PaymentStatus;
+import com.spacz.studyhall.refund.Refund;
 import com.spacz.studyhall.repository.BookingRepository;
 import com.spacz.studyhall.wallet.entity.WalletEntry;
 import com.spacz.studyhall.wallet.entity.WalletEntryType;
@@ -24,14 +25,14 @@ import java.util.List;
 /**
  * Turns money movements of the payment ledger into vendor wallet entries. Called by TransactionLedger inside
  * the payment transaction (under the payment row lock), so a wallet entry commits together with the payment
- * change it reflects. Idempotent: (payment_id, type) is unique and an existing entry is kept.
+ * change it reflects. Idempotent: one entry per (payment, type) and one per refund; an existing entry is kept.
  *
  * <ul>
  *   <li>ONLINE payment that confirmed a booking: credit the vendor's share (seat price - discount - commission),
  *       withdrawable after the settlement hold.</li>
  *   <li>PAY_AT_HALL payment: the vendor kept the whole amount, so debit what belongs to SPACZ (platform charges +
  *       tax + commission), if anything.</li>
- *   <li>Refund of a payment that had been credited: reverse the credit.</li>
+ *   <li>Refund of a payment that had been credited: reverse the credit, in proportion to the amount refunded.</li>
  * </ul>
  */
 @Slf4j
@@ -90,13 +91,41 @@ public class WalletLedger {
         }
     }
 
-    /** A refund of this payment was initiated: take back what the vendor was credited for it. */
+    /**
+     * A refund of this payment was approved: take back the same share of the vendor's credit as the refund is of the
+     * payment. Refunds that together return the whole payment take back exactly the whole credit.
+     *
+     * @param owedBefore the payment's earlier refunds
+     */
     @Transactional(propagation = Propagation.MANDATORY)
-    public void onRefundInitiated(Payment payment) {
-        entries.findByPaymentIdAndType(payment.getId(), WalletEntryType.BOOKING_EARNING).ifPresent(earning ->
+    public void onRefundInitiated(Payment payment, Refund refund, BigDecimal owedBefore) {
+        WalletEntry earning = entries.findByPaymentIdAndType(payment.getId(), WalletEntryType.BOOKING_EARNING).orElse(null);
+        if (earning == null || entries.existsByRefundId(refund.getId())) {
+            return;
+        }
+        BigDecimal creditLeft = earning.getAmount()
+                .add(entries.sumByPaymentIdAndType(payment.getId(), WalletEntryType.BOOKING_REFUND));
+        boolean everythingReturned = owedBefore.add(refund.getAmount()).compareTo(payment.getFinalAmount()) >= 0;
+        BigDecimal share = everythingReturned ? creditLeft : earning.getAmount().multiply(refund.getAmount())
+                .divide(payment.getFinalAmount(), 2, RoundingMode.HALF_UP).min(creditLeft);
+        if (share.signum() <= 0) {
+            return;
+        }
+        entries.save(WalletEntry.builder()
+                .vendorId(payment.getVendorId())
+                .type(WalletEntryType.BOOKING_REFUND)
+                .amount(share.negate())
+                .currency(payment.getCurrency())
                 // Same available_at as the credit: a refund inside the hold never touches the available balance.
-                add(payment, WalletEntryType.BOOKING_REFUND, earning.getAmount().negate(), earning.getAvailableAt(),
-                        "Refund of booking " + payment.getBookingReference()));
+                .availableAt(earning.getAvailableAt())
+                .paymentId(payment.getId())
+                .refundId(refund.getId())
+                .bookingId(refund.getBookingId())
+                .bookingReference(refund.getBookingReference())
+                .description("Refund of booking " + refund.getBookingReference())
+                .build());
+        log.info("Wallet: {} -{} for vendor {} (refund {})", WalletEntryType.BOOKING_REFUND, share,
+                payment.getVendorId(), refund.getRefundReference());
     }
 
     private void add(Payment payment, WalletEntryType type, BigDecimal amount, Instant availableAt, String description) {

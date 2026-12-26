@@ -154,7 +154,8 @@ Schemas are managed by Flyway. Migrated legacy rows keep their old IDs in `legac
   1. The student sends `POST /api/bookings` with a `DAILY` or `MONTHLY` plan.
   2. The service locks the seat row, expires stale holds, checks for overlaps and computes the
      price (seat → block → hall).
-  3. The booking is saved as `PENDING` with a 15-minute hold.
+  3. The booking is saved as `PENDING` with a 10-minute hold (15 minutes from choosing Pay at Hall;
+     until the gateway outcome for an online payment).
   4. `confirm` moves it to `CONFIRMED` and creates or extends the student's enrollment.
   5. A scheduled job expires holds, completes finished bookings and ends lapsed enrollments.
 - **Walk-ins.** A vendor enrolls a guest or an existing user on a seat. The seat becomes `RESERVED`.

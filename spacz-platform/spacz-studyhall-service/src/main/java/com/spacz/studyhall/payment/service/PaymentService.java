@@ -44,12 +44,6 @@ public interface PaymentService {
     /** Reconciles one stale payment against the gateway's authoritative status. Own transaction per call. */
     void reconcileOnePayment(Long paymentId);
 
-    /** Ids of payments whose money must be returned. */
-    List<Long> findRefundPendingIds();
-
-    /** Refunds one REFUND_PENDING payment (idempotent at the gateway). Own transaction per call. */
-    void processRefund(Long paymentId);
-
     // ── Pay at Hall ──────────────────────────────────────────────────────
 
     /** Vendor scanned a QR: resolves it to the session it belongs to. Does NOT confirm payment. */

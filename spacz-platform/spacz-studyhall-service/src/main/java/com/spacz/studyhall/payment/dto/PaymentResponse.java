@@ -11,6 +11,7 @@ import java.time.Instant;
 /**
  * A student's view of a payment.
  *
+ * @param refundedAmount    returned to the student so far (0 when nothing was)
  * @param gatewayOrderId    present while the payment is open: what the client needs to open checkout
  * @param gatewayKeyId      the gateway's PUBLIC key id (never the secret), present while open
  * @param qrPayload         Pay at Hall: present ONLY in the response to the create call that generated it.
@@ -22,7 +23,7 @@ public record PaymentResponse(Long paymentId, PaymentStatus status, PaymentMetho
                               String bookingReference, Long studyHallId, Long seatId, Long vendorId,
                               String description, BigDecimal amount, String currency, String failureReason,
                               Instant expiresAt, Instant confirmedAt, String gatewayProvider, String gatewayOrderId,
-                              String gatewayKeyId, int attemptNumber,
+                              String gatewayKeyId, int attemptNumber, BigDecimal refundedAmount,
                               @JsonInclude(JsonInclude.Include.NON_NULL) String qrPayload,
                               @JsonInclude(JsonInclude.Include.NON_NULL) String verificationCode) {
 

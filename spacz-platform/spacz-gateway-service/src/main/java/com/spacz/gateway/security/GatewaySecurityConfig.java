@@ -104,6 +104,10 @@ public class GatewaySecurityConfig {
                         .pathMatchers(HttpMethod.POST, "/api/bookings", "/api/bookings/quote", "/api/bookings/group",
                                 "/api/bookings/group/quote",
                                 "/api/bookings/*/cancel").hasRole("USER")
+                        // Coupons and refunds of the signed-in student (partners: /api/vendors/me/coupons|refunds,
+                        // admins: /api/admin/coupons|refunds).
+                        .pathMatchers("/api/bookings/*/coupon", "/api/coupons/**", "/api/refunds", "/api/refunds/**")
+                                .hasRole("USER")
                         // Students never self-confirm: a booking is confirmed by its payment. ADMIN override only.
                         .pathMatchers(HttpMethod.POST, "/api/bookings/*/confirm").hasRole("ADMIN")
                         // Payments: vendors verify/confirm Pay at Hall; students pay; anyone logged in reads the mode.

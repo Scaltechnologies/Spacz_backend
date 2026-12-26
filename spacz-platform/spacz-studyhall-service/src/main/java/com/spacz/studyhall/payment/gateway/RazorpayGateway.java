@@ -25,6 +25,7 @@ import java.security.MessageDigest;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * Talks to Razorpay's REST API directly (Basic Auth with key_id/key_secret) rather than pulling in
@@ -41,6 +42,7 @@ import java.util.Map;
 public class RazorpayGateway implements PaymentGateway {
 
     private static final String HMAC_ALGO = "HmacSHA256";
+    private static final String REFUND_REFERENCE = "refundReference";
 
     private final RestTemplate restTemplate;
     private final ObjectMapper objectMapper;
@@ -164,9 +166,16 @@ public class RazorpayGateway implements PaymentGateway {
                 ? GatewayStatusResult.unknown(gatewayOrderId)
                 : toStatusResult(paymentEntity, gatewayOrderId);
 
+        JsonNode refundEntity = root.path("payload").path("refund").path("entity");
+        boolean refundEvent = eventType != null && eventType.startsWith("refund.") && refundEntity.hasNonNull("id");
+
         return WebhookVerificationResult.builder()
                 .signatureValid(true)
-                .gatewayEventId(textOrNull(root, "id"))
+                .refund(refundEvent ? toRefund(refundEntity, textOrNull(refundEntity, "payment_id")) : null)
+                // A refund is its own object: its events are deduplicated by refund, not by payment.
+                .gatewayEventId(refundEvent && textOrNull(root, "id") == null
+                        ? textOrNull(refundEntity, "id") + ":" + eventType + ":" + textOrNull(refundEntity, "status")
+                        : textOrNull(root, "id"))
                 .eventType(eventType != null ? eventType : "unknown")
                 .status(status)
                 .rawJson(rawBody)
@@ -174,25 +183,88 @@ public class RazorpayGateway implements PaymentGateway {
     }
 
     @Override
-    public GatewayRefund ensureFullRefund(String gatewayPaymentId, BigDecimal amount, String receipt) {
-        GatewayCredentials creds = requireConfigured();
-        JsonNode existing = get("/payments/" + gatewayPaymentId + "/refunds", creds);
-        if (existing != null) {
-            for (JsonNode item : existing.path("items")) {
-                String st = textOrNull(item, "status");
-                if (!"failed".equals(st)) {
-                    return GatewayRefund.builder().gatewayRefundId(textOrNull(item, "id")).status(st)
-                            .amount(item.hasNonNull("amount") ? fromPaise(item.get("amount").asLong()) : null).build();
-                }
+    public Optional<GatewayRefund> findRefund(String gatewayPaymentId, String refundReference, BigDecimal wholeAmount) {
+        JsonNode existing = get("/payments/" + gatewayPaymentId + "/refunds?count=100", requireConfigured());
+        if (existing == null) {
+            throw new PaymentException(PaymentErrorCode.PAYMENT_GATEWAY_ERROR, "Gateway did not return the refunds");
+        }
+        GatewayRefund failed = null;
+        for (JsonNode item : existing.path("items")) {
+            GatewayRefund refund = toRefund(item, gatewayPaymentId);
+            boolean ours = refundReference.equals(refund.getRefundReference());
+            if (refund.getState() != GatewayRefund.State.FAILED && (ours
+                    || (wholeAmount != null && refund.getAmount() != null && refund.getAmount().compareTo(wholeAmount) == 0))) {
+                return Optional.of(refund);
+            }
+            if (ours && failed == null) {
+                failed = refund; // newest first
             }
         }
+        return Optional.ofNullable(failed);
+    }
+
+    @Override
+    public GatewayRefund createRefund(String gatewayPaymentId, BigDecimal amount, String refundReference,
+                                      String idempotencyKey) {
+        GatewayCredentials creds = requireConfigured();
         // No amount in the body: Razorpay refunds the full captured amount, which is exactly what we
         // owe (even when the captured amount differed from the booking total).
         Map<String, Object> body = new HashMap<>();
-        body.put("receipt", receipt);
-        JsonNode r = post("/payments/" + gatewayPaymentId + "/refund", body, creds);
-        return GatewayRefund.builder().gatewayRefundId(textOrNull(r, "id")).status(textOrNull(r, "status"))
-                .amount(r != null && r.hasNonNull("amount") ? fromPaise(r.get("amount").asLong()) : amount).build();
+        if (amount != null) {
+            body.put("amount", toPaise(amount));
+        }
+        body.put("receipt", idempotencyKey);
+        body.put("notes", Map.of(REFUND_REFERENCE, refundReference));
+        HttpHeaders headers = authHeaders(creds);
+        headers.set("X-Refund-Idempotency", idempotencyKey);
+        String path = "/payments/" + gatewayPaymentId + "/refund";
+        try {
+            JsonNode created = restTemplate.postForObject(baseUrl + path, new HttpEntity<>(body, headers), JsonNode.class);
+            if (textOrNull(created, "id") == null) {
+                throw new PaymentException(PaymentErrorCode.PAYMENT_GATEWAY_ERROR, "Gateway did not return a refund id");
+            }
+            return toRefund(created, gatewayPaymentId);
+        } catch (HttpStatusCodeException e) {
+            String description = errorDescription(e);
+            // 400 is a refusal: nothing was created. Except "duplicate receipt", which means the opposite (it exists
+            // already); that, 409 (still in progress), 401/429 and 5xx leave the outcome open.
+            if (e.getStatusCode().value() == 400
+                    && (description == null || !description.toLowerCase(java.util.Locale.ENGLISH).contains("duplicate receipt"))) {
+                log.warn("Razorpay refused refund {}: {}", refundReference, description);
+                return GatewayRefund.builder().gatewayPaymentId(gatewayPaymentId).refundReference(refundReference)
+                        .state(GatewayRefund.State.FAILED)
+                        .failureReason(description != null ? description : "The payment gateway refused the refund").build();
+            }
+            throw gatewayError(e);
+        } catch (RestClientException e) {
+            log.warn("Razorpay unreachable on POST {}: {}", path, e.getMessage());
+            throw new PaymentException(PaymentErrorCode.PAYMENT_GATEWAY_ERROR, "Payment gateway is currently unavailable");
+        }
+    }
+
+    private String errorDescription(HttpStatusCodeException e) {
+        try {
+            return textOrNull(objectMapper.readTree(e.getResponseBodyAsString()).path("error"), "description");
+        } catch (Exception unreadable) {
+            return null;
+        }
+    }
+
+    static GatewayRefund toRefund(JsonNode node, String gatewayPaymentId) {
+        String status = textOrNull(node, "status");
+        GatewayRefund.State state = switch (status == null ? "" : status) {
+            case "processed" -> GatewayRefund.State.PROCESSED;
+            case "failed" -> GatewayRefund.State.FAILED;
+            default -> GatewayRefund.State.PENDING; // never taken for a completed refund
+        };
+        return GatewayRefund.builder()
+                .gatewayRefundId(textOrNull(node, "id"))
+                .gatewayPaymentId(textOrNull(node, "payment_id") != null ? textOrNull(node, "payment_id") : gatewayPaymentId)
+                .refundReference(textOrNull(node.path("notes"), REFUND_REFERENCE))
+                .state(state)
+                .amount(node.hasNonNull("amount") ? fromPaise(node.get("amount").asLong()) : null)
+                .failureReason(state == GatewayRefund.State.FAILED ? "The payment gateway could not process the refund" : null)
+                .build();
     }
 
     // ── internals ────────────────────────────────────────────────────────────

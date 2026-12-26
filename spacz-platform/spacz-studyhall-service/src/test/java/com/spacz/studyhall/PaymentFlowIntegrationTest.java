@@ -30,6 +30,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -40,6 +41,7 @@ import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -74,6 +76,8 @@ class PaymentFlowIntegrationTest extends ApiTestSupport {
 
     @Autowired
     private PaymentService paymentService;
+    @Autowired
+    private com.spacz.studyhall.refund.RefundService refundService;
     @Autowired
     private JdbcTemplate jdbc;
 
@@ -458,12 +462,15 @@ class PaymentFlowIntegrationTest extends ApiTestSupport {
         assertThat(paymentStatus(paymentId)).isEqualTo("REFUND_PENDING");
         bookingStatus(student, bookingId, "EXPIRED");
 
-        when(gateway.ensureFullRefund(eq("pay_lost"), any(), eq("refund-" + paymentId)))
-                .thenReturn(GatewayRefund.builder().gatewayRefundId("rfnd_1").status("processed").build());
-        assertThat(paymentService.findRefundPendingIds()).contains(paymentId);
-        paymentService.processRefund(paymentId);
-        paymentService.processRefund(paymentId); // second sweep: already REFUNDED, no gateway call
-        verify(gateway, times(1)).ensureFullRefund(anyString(), any(), anyString());
+        long refundId = jdbc.queryForObject("select id from payment_refunds where payment_id = ? and source = 'SYSTEM'",
+                Long.class, paymentId);
+        when(gateway.findRefund(eq("pay_lost"), anyString(), any())).thenReturn(Optional.empty());
+        when(gateway.createRefund(eq("pay_lost"), isNull(), anyString(), anyString())).thenReturn(GatewayRefund.builder()
+                .gatewayRefundId("rfnd_1").gatewayPaymentId("pay_lost").state(GatewayRefund.State.PROCESSED).build());
+        assertThat(refundService.findDueIds()).contains(refundId);
+        refundService.process(refundId);
+        refundService.process(refundId); // second sweep: already done, no gateway call
+        verify(gateway, times(1)).createRefund(anyString(), any(), anyString(), anyString());
         assertThat(paymentStatus(paymentId)).isEqualTo("REFUNDED");
         assertThat(jdbc.queryForObject("select gateway_refund_id from payments where id = ?", String.class, paymentId))
                 .isEqualTo("rfnd_1");
@@ -622,7 +629,7 @@ class PaymentFlowIntegrationTest extends ApiTestSupport {
         long bookingId = book(student, seatId, 17).path("id").asLong();
         JsonNode created = json(createPayment(student, bookingId, "PAY_AT_HALL", null));
         long paymentId = created.path("paymentId").asLong();
-        assertThat(jdbc.queryForObject("select expires_at <= now() + interval '4' hour from payments where id = ?",
+        assertThat(jdbc.queryForObject("select expires_at <= now() + interval '15' minute and expires_at > now() + interval '14' minute from payments where id = ?",
                 Boolean.class, paymentId)).isTrue();
         jdbc.update("update payments set expires_at = now() - interval '1' minute where id = ?", paymentId);
         verifyCode(vendor, paymentId, created.path("verificationCode").asText())

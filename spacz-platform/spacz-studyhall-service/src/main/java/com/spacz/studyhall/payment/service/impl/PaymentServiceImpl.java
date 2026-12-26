@@ -6,6 +6,7 @@ import com.spacz.studyhall.config.BookingProperties;
 import com.spacz.studyhall.dto.PageResponse;
 import com.spacz.studyhall.entity.Booking;
 import com.spacz.studyhall.entity.BookingStatus;
+import com.spacz.studyhall.entity.HoldType;
 import com.spacz.studyhall.entity.StudyHall;
 import com.spacz.studyhall.entity.VendorProfile;
 import com.spacz.studyhall.exception.ResourceNotFoundException;
@@ -31,7 +32,6 @@ import com.spacz.studyhall.payment.exception.PaymentException;
 import com.spacz.studyhall.payment.gateway.CreateOrderCommand;
 import com.spacz.studyhall.payment.gateway.GatewayOrder;
 import com.spacz.studyhall.payment.gateway.GatewayPaymentState;
-import com.spacz.studyhall.payment.gateway.GatewayRefund;
 import com.spacz.studyhall.payment.gateway.GatewayStatusResult;
 import com.spacz.studyhall.payment.gateway.PaymentGateway;
 import com.spacz.studyhall.payment.gateway.PaymentModeConfigClient;
@@ -44,6 +44,7 @@ import com.spacz.studyhall.payment.repository.PaymentAuditEventRepository;
 import com.spacz.studyhall.payment.repository.PaymentRepository;
 import com.spacz.studyhall.payment.repository.PaymentWebhookEventRepository;
 import com.spacz.studyhall.payment.service.PaymentService;
+import com.spacz.studyhall.refund.RefundService;
 import com.spacz.studyhall.repository.BookingRepository;
 import com.spacz.studyhall.service.BookingService;
 import com.spacz.studyhall.service.BookingService.PaidConfirmation;
@@ -57,7 +58,6 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -76,7 +76,8 @@ import java.util.stream.Collectors;
 
 /**
  * Owns the payment state machine end to end: creation, gateway order, client-side verification,
- * webhook processing, retry, user cancellation, stale-session reconciliation, refunds and Pay at Hall.
+ * webhook processing, retry, user cancellation, stale-session reconciliation and Pay at Hall. (Money going back is
+ * {@link RefundService}'s.)
  *
  * <p>The single choke point for confirming a paid booking is {@link #finalizeSuccessCore}, reached
  * from the online path only through {@link #resolveAttemptOutcome}, which always runs under a
@@ -85,7 +86,7 @@ import java.util.stream.Collectors;
  * webhook, a verify/webhook race, or a retried reconciliation incapable of confirming twice.
  *
  * <p>Lock order everywhere: payment row, then Pay-at-Hall verification row, then (inside
- * BookingService#confirmAfterPayment) the seat row. Booking creation takes only the seat lock.
+ * BookingService#confirmAfterPayment) the seat row, the booking rows by ID, and the coupon row last.
  *
  * <p>Methods that persist a security-relevant write and then throw (wrong code, lockout, expiry,
  * invalid signature, gateway failure) use {@code noRollbackFor = PaymentException.class}, so the write
@@ -96,14 +97,6 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class PaymentServiceImpl implements PaymentService {
-
-    /**
-     * Refunds are TEMPORARILY DISABLED until the refund integration is ready (spacz.payment.refund.enabled,
-     * default false). While off, no refund is sent to the gateway: payments that need one stay REFUND_PENDING
-     * and are refunded by the refund job as soon as the flag is turned on.
-     */
-    @Value("${spacz.payment.refund.enabled:false}")
-    private boolean refundsEnabled;
 
     static final String QR_PREFIX = "SPACZ-PAY-HALL:";
     private static final List<PaymentStatus> PAY_AT_HALL_OPEN =
@@ -125,6 +118,7 @@ public class PaymentServiceImpl implements PaymentService {
     private final BookingProperties bookingProperties;
     private final PaymentNotifier notifier;
     private final TransactionLedger ledger;
+    private final RefundService refundService;
     private final Clock clock;
 
     @PersistenceContext
@@ -157,6 +151,8 @@ public class PaymentServiceImpl implements PaymentService {
         Booking booking = bookingRepository.findDetailed(payableId)
                 .filter(b -> b.getUserId().equals(userId))
                 .orElseThrow(() -> new ResourceNotFoundException("Booking", request.bookingId()));
+        // Locked until this payment is recorded: the hold can't lapse and the price can't change underneath it.
+        bookingService.lockForPayment(payableId);
         Instant now = clock.instant();
         if (booking.getStatus() != BookingStatus.PENDING) {
             throw new PaymentException(PaymentErrorCode.BOOKING_NOT_PAYABLE,
@@ -189,24 +185,36 @@ public class PaymentServiceImpl implements PaymentService {
 
         paymentGateway.getPublicKeyId(); // fail fast (503) if the gateway isn't configured
 
-        Instant expiresAt = withinHold(booking, now.plus(properties.sessionTtl()));
+        Instant expiresAt = onlineSessionEnd(booking, now);
         Payment payment = paymentRepository.saveAndFlush(newPayment(userId, booking, amount, PaymentMethod.ONLINE,
                 PaymentStatus.CREATED, expiresAt, key));
 
         PaymentAttempt attempt = openAttempt(payment, 1);
         payment.transitionTo(PaymentStatus.PENDING);
         paymentRepository.save(payment);
+        bookingService.holdForOnlinePayment(booking.getId(), expiresAt);
         recordAudit(payment.getId(), "USER", userId, "PAYMENT_CREATED", null, payment.getStatus().name(), "ONLINE");
         return toResponse(payment, attempt);
     }
 
     /**
-     * Seats are held for exactly the booking hold (spacz.booking.hold-duration, 10 minutes) from the moment checkout
-     * starts. A payment session never extends that hold: it ends when the hold ends at the latest.
+     * When the student has to have finished in the gateway's checkout: the end of the 10-minute checkout hold
+     * (spacz.booking.hold-duration), which opening a payment never extends. It is NOT when the seat is released: that
+     * waits for the gateway's answer ({@link #reconcileOnePayment}). Someone who first chose Pay at Hall is on that
+     * method's own 15 minutes, which do not apply online, so they get a normal checkout session.
      */
-    private static Instant withinHold(Booking booking, Instant proposed) {
+    private Instant onlineSessionEnd(Booking booking, Instant now) {
+        Instant session = now.plus(properties.sessionTtl());
         Instant hold = booking.getHoldExpiresAt();
-        return hold != null && hold.isBefore(proposed) ? hold : proposed;
+        return booking.getHoldType() != HoldType.PAY_AT_HALL && hold != null && hold.isBefore(session) ? hold : session;
+    }
+
+    /** The gateway payment is over without success: only now may the clock release the seat again. */
+    private void endOnlineHold(Payment payment) {
+        if (payment.getPaymentMethod() == PaymentMethod.ONLINE && paymentRepository
+                .findFirstByBookingIdAndStatusIn(payment.getBookingId(), PaymentStatus.OPEN).isEmpty()) {
+            bookingService.endOnlinePaymentHold(payment.getBookingId());
+        }
     }
 
     /** A single booking's price, or the sum over the seats of a group that are still held. */
@@ -275,18 +283,22 @@ public class PaymentServiceImpl implements PaymentService {
                     "This study hall does not currently accept Pay at Hall. Please pay online.");
         }
 
-        // A held seat blocks other students, so the window is short (default 4h) and never runs past
-        // the end of the booking's first day in the business time zone.
-        Instant ttlEnd = now.plus(properties.payAtHall().sessionTtl());
+        // A held seat blocks other students: 15 minutes from the first time Pay at Hall was chosen for this booking
+        // (cancelling and choosing it again does not start them over), and never past the end of its first day.
+        Instant firstChosen = paymentRepository.findByBookingIdOrderByCreatedAtDescIdDesc(booking.getId()).stream()
+                .filter(p -> p.getPaymentMethod() == PaymentMethod.PAY_AT_HALL).map(Payment::getCreatedAt)
+                .min(Instant::compareTo).orElse(now);
+        Instant ttlEnd = firstChosen.plus(properties.payAtHall().sessionTtl());
         Instant startDayEnd = booking.getStartDate().plusDays(1).atStartOfDay(bookingProperties.zone()).toInstant();
-        Instant expiresAt = withinHold(booking, ttlEnd.isBefore(startDayEnd) ? ttlEnd : startDayEnd);
+        Instant expiresAt = ttlEnd.isBefore(startDayEnd) ? ttlEnd : startDayEnd;
         if (!expiresAt.isAfter(now)) {
             throw new PaymentException(PaymentErrorCode.BOOKING_NOT_PAYABLE,
-                    "This booking starts too soon to pay at the hall. Please pay online.");
+                    "The time to pay at the hall for this booking is over. Please pay online.");
         }
 
         Payment payment = paymentRepository.saveAndFlush(newPayment(userId, booking, amount, PaymentMethod.PAY_AT_HALL,
                 PaymentStatus.PENDING, expiresAt, idempotencyKey));
+        bookingService.holdForPayAtHall(booking.getId(), expiresAt);
 
         String rawQrToken = randomToken();
         String rawCode = randomSixDigitCode();
@@ -419,7 +431,10 @@ public class PaymentServiceImpl implements PaymentService {
         try {
             String outcome;
             Long attemptId = null;
-            if (status.getGatewayOrderId() == null) {
+            if (result.getRefund() != null) {
+                // About a refund: must never be read as news about the payment itself.
+                outcome = refundService.onGatewayEvent(result.getRefund()) ? "PROCESSED" : "IGNORED_UNKNOWN_REFUND";
+            } else if (status.getGatewayOrderId() == null) {
                 outcome = "IGNORED_NO_ORDER_REFERENCE";
             } else {
                 PaymentAttempt attempt = paymentAttemptRepository.findByGatewayOrderId(status.getGatewayOrderId()).orElse(null);
@@ -521,7 +536,9 @@ public class PaymentServiceImpl implements PaymentService {
             attempt.setStatus(PaymentStatus.CANCELLED);
             paymentAttemptRepository.save(attempt);
         }
+        endOnlineHold(payment);
         recordAudit(paymentId, actorType, actorId, "PAYMENT_CANCELLED", prev, "CANCELLED", null);
+        notifier.paymentCancelled(payment);
         return toResponse(payment, attempt);
     }
 
@@ -569,8 +586,7 @@ public class PaymentServiceImpl implements PaymentService {
 
         Instant now = clock.instant();
         Long bookingId = payment.getBookingId();
-        Booking booking = bookingRepository.findById(bookingId)
-                .orElseThrow(() -> new ResourceNotFoundException("Booking", bookingId));
+        Booking booking = bookingService.lockForPayment(bookingId).get(0);
         if (booking.getStatus() != BookingStatus.PENDING) {
             throw new PaymentException(PaymentErrorCode.BOOKING_NOT_PAYABLE,
                     "This booking is " + booking.getStatus() + " and cannot be paid for");
@@ -585,17 +601,22 @@ public class PaymentServiceImpl implements PaymentService {
             throw new PaymentException(PaymentErrorCode.PAYMENT_ALREADY_PROCESSING,
                     "Another payment (" + otherOpen + ") is already open for this booking");
         }
+        if (payableAmount(booking).compareTo(payment.getFinalAmount()) != 0) {
+            throw new PaymentException(PaymentErrorCode.PAYMENT_RETRY_NOT_ALLOWED,
+                    "The price of this booking has changed. Please start a new payment.");
+        }
         requireMethodAllowed(PaymentMethod.ONLINE);
         paymentGateway.getPublicKeyId();
 
         int nextAttemptNumber = paymentAttemptRepository.countByPaymentId(paymentId) + 1;
-        Instant expiresAt = withinHold(booking, now.plus(properties.sessionTtl()));
+        Instant expiresAt = onlineSessionEnd(booking, now);
         payment.setFailureReason(null);
         payment.setExpiresAt(expiresAt);
         String prev = payment.getStatus().name();
         PaymentAttempt attempt = openAttempt(payment, nextAttemptNumber);
         payment.transitionTo(PaymentStatus.PENDING);
         paymentRepository.save(payment);
+        bookingService.holdForOnlinePayment(bookingId, expiresAt);
         recordAudit(paymentId, "USER", userId, "PAYMENT_RETRIED", prev, "PENDING", "attempt " + nextAttemptNumber);
         return toResponse(payment, attempt);
     }
@@ -603,9 +624,14 @@ public class PaymentServiceImpl implements PaymentService {
     // ── Reconciliation sweep ─────────────────────────────────────────────────
 
     /**
-     * Resolves ONLINE sessions still PENDING/PROCESSING after their checkout TTL. A payment whose
-     * gateway status is genuinely still uncertain becomes EXPIRED (never FAILED: the money might yet
-     * land, in which case the webhook reconciles it forward), so the user can safely retry.
+     * Resolves ONLINE sessions still PENDING/PROCESSING after their checkout TTL, and with them the seat:
+     * <ul>
+     *   <li>captured / failed at the gateway: that is the outcome</li>
+     *   <li>the student paid but the gateway has not finished (e.g. a slow UPI or bank transfer), or it cannot be
+     *       reached: the seat stays held and the payment PROCESSING, for at most spacz.payment.max-pending-wait</li>
+     *   <li>nothing was ever paid, or that wait is over: EXPIRED (never FAILED: should the money still land, the
+     *       webhook confirms the booking if the seat is free, else it is refunded) and the seat is released</li>
+     * </ul>
      */
     @Override
     @Transactional
@@ -622,6 +648,12 @@ public class PaymentServiceImpl implements PaymentService {
         GatewayStatusResult status = fetchGatewayStatusSafely(latest.getGatewayOrderId());
         if (status.getState() == GatewayPaymentState.SUCCESS || status.getState() == GatewayPaymentState.FAILED) {
             resolveAttemptOutcome(paymentId, latest.getId(), status);
+            return;
+        }
+        boolean mayStillLand = status.getState() == GatewayPaymentState.UNKNOWN || status.getGatewayPaymentId() != null
+                || latest.getGatewayPaymentId() != null;
+        if (mayStillLand && clock.instant().isBefore(payment.getExpiresAt().plus(properties.maxPendingWait()))) {
+            resolveAttemptOutcome(paymentId, latest.getId(), status); // -> PROCESSING; asked again on the next sweep
         } else {
             expireSession(paymentId);
         }
@@ -641,6 +673,7 @@ public class PaymentServiceImpl implements PaymentService {
         payment.transitionTo(PaymentStatus.EXPIRED);
         payment.setFailureReason("Payment session expired without gateway confirmation");
         paymentRepository.save(payment);
+        endOnlineHold(payment);
         recordAudit(paymentId, "SYSTEM", null, "PAYMENT_EXPIRED", prev, "EXPIRED", null);
     }
 
@@ -726,13 +759,14 @@ public class PaymentServiceImpl implements PaymentService {
     private void queueRefund(Payment payment, String code, String reason) {
         String prev = payment.getStatus().name();
         payment.transitionTo(PaymentStatus.REFUND_PENDING);
-        payment.setFailureReason(truncate(reason + "; a full refund has been initiated", 500));
+        payment.setFailureReason(truncate(reason, 500));
         paymentRepository.saveAndFlush(payment);
         recordAudit(payment.getId(), "SYSTEM", null, "REFUND_REQUIRED", prev, "REFUND_PENDING", code);
         // The money was captured (and is now owed back): both movements go into the ledger.
         PaymentAttempt captured = capturedAttemptOrNull(payment.getId());
         ledger.recordPaymentReceived(payment, captured, null);
-        ledger.recordRefundInitiated(payment, captured, payment.getFailureReason());
+        refundService.openSystemRefund(payment, captured, reason);
+        endOnlineHold(payment);
         notifier.refundQueued(payment);
         log.warn("Payment {} captured but booking {} not confirmed ({}): refund queued",
                 payment.getId(), payment.getBookingId(), code);
@@ -745,11 +779,12 @@ public class PaymentServiceImpl implements PaymentService {
      */
     private void finalizeSuccessCore(Payment payment, Long confirmedByVendorId, VerificationMethod method) {
         PaidConfirmation result = bookingService.confirmAfterPayment(payment.getBookingId(), payment.getId(),
-                confirmedByVendorId != null ? ActorType.VENDOR : ActorType.SYSTEM, confirmedByVendorId);
+                payment.getFinalAmount(), confirmedByVendorId != null ? ActorType.VENDOR : ActorType.SYSTEM, confirmedByVendorId);
 
         String problem = null;
-        if (result == PaidConfirmation.SEAT_LOST) {
-            problem = "SEAT_LOST";
+        if (result == PaidConfirmation.SEAT_LOST || result == PaidConfirmation.PRICE_CHANGED
+                || result == PaidConfirmation.COUPON_UNAVAILABLE) {
+            problem = result.name();
         } else if (result == PaidConfirmation.ALREADY_CONFIRMED && paymentRepository.existsByBookingIdAndStatusAndIdNot(
                 payment.getBookingId(), PaymentStatus.SUCCESS, payment.getId())) {
             problem = "DUPLICATE_PAYMENT"; // the booking was already paid by another payment
@@ -761,17 +796,20 @@ public class PaymentServiceImpl implements PaymentService {
                 // (Persisted although we throw: confirmPayAtHall has noRollbackFor = PaymentException.)
                 String prev = payment.getStatus().name();
                 payment.transitionTo(PaymentStatus.CANCELLED);
-                payment.setFailureReason(problem.equals("SEAT_LOST")
-                        ? "The booking is no longer valid (seat released)" : "The booking was already paid");
+                payment.setFailureReason(problem.equals("DUPLICATE_PAYMENT")
+                        ? "The booking was already paid" : "The booking is no longer valid (seat released)");
                 paymentRepository.save(payment);
                 recordAudit(payment.getId(), "SYSTEM", null, "PAYMENT_NOT_CONFIRMABLE", prev, "CANCELLED", problem);
-                throw new PaymentException(PaymentErrorCode.PAYMENT_NOT_CONFIRMABLE, problem.equals("SEAT_LOST")
-                        ? "This booking is no longer valid (seat released). Do not collect payment."
-                        : "This booking has already been paid. Do not collect payment.");
+                throw new PaymentException(PaymentErrorCode.PAYMENT_NOT_CONFIRMABLE, problem.equals("DUPLICATE_PAYMENT")
+                        ? "This booking has already been paid. Do not collect payment."
+                        : "This booking is no longer valid (seat released). Do not collect payment.");
             }
-            queueRefund(payment, problem, problem.equals("SEAT_LOST")
-                    ? "Seat was no longer available when the payment was confirmed"
-                    : "The booking had already been paid by another payment");
+            queueRefund(payment, problem, switch (problem) {
+                case "SEAT_LOST" -> "Seat was no longer available when the payment was confirmed";
+                case "PRICE_CHANGED" -> "The price of the booking changed after this payment was started";
+                case "COUPON_UNAVAILABLE" -> "The seat hold ended before the payment arrived and the coupon was used up meanwhile";
+                default -> "The booking had already been paid by another payment";
+            });
             return;
         }
 
@@ -801,6 +839,7 @@ public class PaymentServiceImpl implements PaymentService {
         payment.transitionTo(PaymentStatus.FAILED);
         payment.setFailureReason(truncate(reason != null ? reason : "Payment could not be completed", 500));
         paymentRepository.save(payment);
+        endOnlineHold(payment);
         recordAudit(payment.getId(), "SYSTEM", null, "PAYMENT_FAILED", prev, "FAILED",
                 truncate(gatewayStatus.getErrorCode(), 100));
         notifier.paymentFailed(payment);
@@ -808,44 +847,6 @@ public class PaymentServiceImpl implements PaymentService {
         log.info("Payment FAILED: paymentId={} userId={} code={} reason={}",
                 payment.getId(), payment.getUserId(), gatewayStatus.getErrorCode(), reason);
         return toResponse(payment, attempt);
-    }
-
-    // ── Refunds ──────────────────────────────────────────────────────────────
-
-    @Override
-    @Transactional(readOnly = true)
-    public List<Long> findRefundPendingIds() {
-        if (!refundsEnabled) return List.of();
-        return paymentRepository.findIdsByStatus(PaymentStatus.REFUND_PENDING);
-    }
-
-    @Override
-    @Transactional
-    public void processRefund(Long paymentId) {
-        if (!refundsEnabled) {
-            log.info("Refunds are temporarily disabled; payment {} stays REFUND_PENDING", paymentId);
-            return;
-        }
-        Payment payment = paymentRepository.findById(paymentId).orElse(null);
-        if (payment == null) return;
-        payment = lockPayment(paymentId);
-        if (payment.getStatus() != PaymentStatus.REFUND_PENDING) return;
-        PaymentAttempt captured = capturedAttemptOrNull(paymentId);
-        if (captured == null) {
-            log.error("Payment {} is REFUND_PENDING but has no captured attempt; needs manual review", paymentId);
-            return;
-        }
-        // Idempotent at the gateway: a refund created by an earlier run (whose commit failed) is found, not repeated.
-        GatewayRefund refund = paymentGateway.ensureFullRefund(captured.getGatewayPaymentId(),
-                payment.getFinalAmount(), "refund-" + paymentId);
-        payment.setGatewayRefundId(refund.getGatewayRefundId());
-        payment.setRefundedAt(clock.instant());
-        payment.transitionTo(PaymentStatus.REFUNDED);
-        paymentRepository.save(payment);
-        ledger.recordRefundCompleted(payment, captured, refund.getGatewayRefundId());
-        recordAudit(paymentId, "SYSTEM", null, "REFUNDED", "REFUND_PENDING", "REFUNDED",
-                "refundId=" + refund.getGatewayRefundId() + " status=" + refund.getStatus());
-        log.info("Payment {} refunded: refundId={} status={}", paymentId, refund.getGatewayRefundId(), refund.getStatus());
     }
 
     // ── Pay at Hall: vendor verification & confirmation ────────────────────────
@@ -1012,6 +1013,7 @@ public class PaymentServiceImpl implements PaymentService {
             payment.transitionTo(PaymentStatus.EXPIRED);
             payment.setFailureReason("Pay at Hall session expired");
             paymentRepository.save(payment);
+            bookingService.expirePayAtHallHold(payment.getBookingId());
             recordAudit(payment.getId(), "SYSTEM", null, "PAYMENT_EXPIRED", prev, "EXPIRED", null);
             throw new PaymentException(PaymentErrorCode.PAYMENT_EXPIRED, "This Pay at Hall session has expired");
         }
@@ -1062,9 +1064,10 @@ public class PaymentServiceImpl implements PaymentService {
         payment.transitionTo(PaymentStatus.EXPIRED);
         payment.setFailureReason("Pay at Hall session expired without vendor confirmation");
         paymentRepository.save(payment);
+        // Same instant as the booking's hold: released here together, or already by BookingLifecycleJob.
+        bookingService.expirePayAtHallHold(payment.getBookingId());
         recordAudit(paymentId, "SYSTEM", null, "PAYMENT_EXPIRED", prev, "EXPIRED", null);
         notifier.payAtHallExpired(payment);
-        // The booking hold was set to the same instant; BookingLifecycleJob releases the seat.
     }
 
     private VendorPayAtHallResponse toVendorResponse(Payment payment, PayAtHallVerification verification, Booking booking) {
@@ -1137,7 +1140,7 @@ public class PaymentServiceImpl implements PaymentService {
                                         a.getGatewayOrderId(), a.getGatewayPaymentId(), a.getStatus(),
                                         a.getFailureCode(), a.getFailureReason(), a.getSignatureVerified(),
                                         a.getCreatedAt()))
-                                .toList()))
+                                .toList(), p.getRefundedAmount()))
                 .toList();
     }
 
@@ -1261,6 +1264,7 @@ public class PaymentServiceImpl implements PaymentService {
                 .amount(payment.getFinalAmount())
                 .currency(payment.getCurrency())
                 .failureReason(payment.getFailureReason())
+                .refundedAmount(payment.getRefundedAmount())
                 .expiresAt(payment.getExpiresAt())
                 .confirmedAt(payment.getStatus() == PaymentStatus.SUCCESS ? payment.getUpdatedAt() : null)
                 .gatewayProvider(checkoutOpen ? attempt.getGatewayProvider() : null)

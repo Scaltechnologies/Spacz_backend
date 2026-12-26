@@ -24,14 +24,15 @@ public record CreateGroupBookingRequest(
         @Schema(example = "2026-10-01") @NotNull LocalDate startDate,
         @Schema(example = "2026-10-03", description = "Required for DAILY, ignored for MONTHLY") LocalDate endDate,
         @Schema(example = "1", description = "Required for MONTHLY") @Min(1) @Max(12) Integer months,
-        @Schema(description = "Exam the student is preparing for (optional)") Long programId) {
+        @Schema(description = "Exam the student is preparing for (optional)") Long programId,
+        @Schema(description = "Coupon to apply (optional); validated and priced on the server") @Size(max = 30) String couponCode) {
 
     /** Most seats one student can book in a single checkout. */
     public static final int MAX_SEATS = 10;
 
     /** The same booking for one seat (validation and pricing are shared with single bookings). */
     public CreateBookingRequest forSeat(Long seatId) {
-        return new CreateBookingRequest(studyHallId, seatId, plan, startDate, endDate, months, programId);
+        return new CreateBookingRequest(studyHallId, seatId, plan, startDate, endDate, months, programId, couponCode);
     }
 
     @AssertTrue(message = "each seat may be chosen only once")

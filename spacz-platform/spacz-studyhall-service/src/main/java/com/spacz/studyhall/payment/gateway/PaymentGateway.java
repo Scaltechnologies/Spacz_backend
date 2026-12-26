@@ -1,6 +1,7 @@
 package com.spacz.studyhall.payment.gateway;
 
 import java.math.BigDecimal;
+import java.util.Optional;
 
 /**
  * Provider-agnostic seam for payment gateway operations. Controllers and PaymentServiceImpl depend
@@ -25,8 +26,18 @@ public interface PaymentGateway {
     WebhookVerificationResult verifyAndParseWebhook(String rawBody, String signatureHeader);
 
     /**
-     * Idempotent: returns an existing non-failed refund for this payment if one exists, else creates a
-     * full refund of the captured amount. {@code amount} is informational (what we expect to return).
+     * The refund the gateway already has for our {@code refundReference}, a live one before a failed one. Always asked
+     * before {@link #createRefund}, so a refund whose response got lost is found instead of repeated. With
+     * {@code wholeAmount} (this refund returns the whole payment), a live refund of that amount counts too, whoever
+     * created it: the money is already going back.
      */
-    GatewayRefund ensureFullRefund(String gatewayPaymentId, BigDecimal amount, String receipt);
+    Optional<GatewayRefund> findRefund(String gatewayPaymentId, String refundReference, BigDecimal wholeAmount);
+
+    /**
+     * Creates a refund; {@code amount} null = the full captured amount. A definite refusal is returned as FAILED;
+     * when the outcome is unknown (timeout, gateway down) it throws, and the caller must look again later.
+     *
+     * @param idempotencyKey one per try: the same key never creates a second refund
+     */
+    GatewayRefund createRefund(String gatewayPaymentId, BigDecimal amount, String refundReference, String idempotencyKey);
 }

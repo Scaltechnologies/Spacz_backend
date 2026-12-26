@@ -91,6 +91,11 @@ public class Payment {
     @Column(name = "gateway_refund_id", length = 100)
     private String gatewayRefundId;
 
+    /** Returned to the student so far: up to finalAmount, seat by seat for a multi-seat payment. */
+    @Column(name = "refunded_amount", nullable = false, precision = 12, scale = 2)
+    @Builder.Default
+    private BigDecimal refundedAmount = BigDecimal.ZERO;
+
     @Column(name = "refunded_at")
     private Instant refundedAt;
 

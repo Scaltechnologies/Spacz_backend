@@ -22,9 +22,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class PaymentStatusTest {
 
     @Test
-    void successAndRefundedAreImmutable() {
+    void successOnlyEverBecomesRefundedAndRefundedIsImmutable() {
         for (PaymentStatus next : PaymentStatus.values()) {
-            assertThat(SUCCESS.canTransitionTo(next)).as("SUCCESS -> " + next).isFalse();
+            assertThat(SUCCESS.canTransitionTo(next)).as("SUCCESS -> " + next).isEqualTo(next == REFUNDED);
             assertThat(REFUNDED.canTransitionTo(next)).as("REFUNDED -> " + next).isFalse();
         }
     }

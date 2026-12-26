@@ -133,7 +133,9 @@ not. Each seat carries its effective `pricePerDay` and `pricePerMonth` (`null` =
 ```
 
 The response has `status: "PENDING"`, `units` (days or months), `unitPrice`, `totalPrice` and
-`holdExpiresAt` (15 minutes). The price always comes from the server. Then pay with
+`holdExpiresAt` (10 minutes to start paying; 15 minutes from choosing Pay at Hall). With
+`holdType: "ONLINE_PAYMENT"` do not count down: the seat waits for the payment. Coupons and refunds:
+[COUPONS_AND_REFUNDS.md](COUPONS_AND_REFUNDS.md). The price always comes from the server. Then pay with
 `POST /api/payments` (Razorpay or Pay at Hall, see [PAYMENTS.md](PAYMENTS.md)): the booking becomes `CONFIRMED`
 only when the payment succeeds. Students cannot call `/confirm` (ADMIN only). A confirmed booking makes the student a member of the hall (it appears in
 `/api/users/me/enrollments`). On `409 SEAT_UNAVAILABLE`, reload the seat map. On
