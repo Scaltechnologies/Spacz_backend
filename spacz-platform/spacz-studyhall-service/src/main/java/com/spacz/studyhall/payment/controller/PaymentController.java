@@ -105,7 +105,11 @@ public class PaymentController {
     @PostMapping("/{id}/cancel")
     @PreAuthorize("hasRole('USER')")
     @Operation(summary = "Checkout dismissed / cancel a Pay-at-Hall order",
-            description = "The backend asks the gateway first: a charge that really happened still ends SUCCESS.")
+            description = "Call when Razorpay Checkout is dismissed or reports an error. The backend asks the gateway "
+                    + "first: a charge that really happened still ends SUCCESS. Otherwise an ONLINE payment ends "
+                    + "CANCELLED (or stays FAILED) with a failureReason to show, and the booking's seat(s) are "
+                    + "released immediately (booking EXPIRED): the student books again to pay. A Pay-at-Hall order "
+                    + "is cancelled without releasing the seat, so the student can switch to paying online.")
     public PaymentResponse cancel(@AuthenticationPrincipal AuthenticatedUser user, @PathVariable Long id) {
         return paymentService.cancelPayment(id, user.userId());
     }

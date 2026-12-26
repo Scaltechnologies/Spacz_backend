@@ -106,6 +106,8 @@ public class PaymentServiceImpl implements PaymentService {
     private boolean refundsEnabled;
 
     static final String QR_PREFIX = "SPACZ-PAY-HALL:";
+    static final String SEAT_RELEASED_CANCELLED = "Payment failed: it was cancelled before completion. "
+            + "Your seat has been released. Please book again.";
     private static final List<PaymentStatus> PAY_AT_HALL_OPEN =
             List.of(PaymentStatus.PENDING, PaymentStatus.AWAITING_VENDOR_CONFIRMATION);
     private static final List<PaymentStatus> ONLINE_STALE = List.of(PaymentStatus.PENDING, PaymentStatus.PROCESSING);
@@ -466,22 +468,37 @@ public class PaymentServiceImpl implements PaymentService {
 
     // ── Cancel ───────────────────────────────────────────────────────────────
 
+    /**
+     * Checkout dismissed (or failed) in the app. An ONLINE payment that ends without money also releases the
+     * seat at once: the student is told the payment failed and the seat is free for others immediately,
+     * instead of staying blocked until the hold runs out.
+     */
     @Override
     @Transactional
     public PaymentResponse cancelPayment(Long paymentId, Long userId) {
+        return cancel(paymentId, userId, true);
+    }
+
+    private PaymentResponse cancel(Long paymentId, Long userId, boolean releaseSeat) {
         Payment payment = findOwned(paymentId, userId);
         if (payment.getStatus() == PaymentStatus.SUCCESS) {
             throw new PaymentException(PaymentErrorCode.PAYMENT_ALREADY_SUCCESSFUL,
                     "This payment has already succeeded and cannot be cancelled");
         }
         if (!payment.getStatus().isOpen()) {
+            // Already FAILED / CANCELLED / EXPIRED (e.g. Razorpay's payment.failed webhook arrived before the
+            // app reported the dismissed checkout): nothing to cancel, but the seat must still be let go.
+            if (releaseSeat && !payment.getStatus().isMoneySettled()) {
+                payment = lockPayment(paymentId);
+                releaseSeatAfterAbandonedCheckout(payment, userId);
+            }
             return toResponse(payment, latestAttemptOrNull(paymentId));
         }
 
         PaymentAttempt attempt = latestAttemptOrNull(paymentId);
         if (attempt == null) {
             // Pay at Hall, or the gateway order was never created: no money could have moved.
-            return finalizeCancelDirect(paymentId, null, "USER", userId);
+            return finalizeCancelDirect(paymentId, null, "USER", userId, releaseSeat);
         }
 
         // A charge attempt exists: never take the user's word for cancellation over the gateway's.
@@ -494,7 +511,7 @@ public class PaymentServiceImpl implements PaymentService {
         }
         // Nothing reached the gateway's payment stage (or it failed): safe to cancel. A charge that still
         // lands later is reconciled forward by the webhook (CANCELLED -> SUCCESS / REFUND_PENDING).
-        return finalizeCancelDirect(paymentId, attempt.getId(), "USER", userId);
+        return finalizeCancelDirect(paymentId, attempt.getId(), "USER", userId, releaseSeat);
     }
 
     @Override
@@ -504,10 +521,12 @@ public class PaymentServiceImpl implements PaymentService {
                         PaymentStatus.OPEN)
                 .filter(p -> p.getUserId().equals(userId))
                 .orElse(null);
-        return open == null ? null : cancelPayment(open.getId(), userId);
+        // The seat is not released here: the caller (booking cancellation) cancels the booking right after.
+        return open == null ? null : cancel(open.getId(), userId, false);
     }
 
-    private PaymentResponse finalizeCancelDirect(Long paymentId, Long attemptId, String actorType, Long actorId) {
+    private PaymentResponse finalizeCancelDirect(Long paymentId, Long attemptId, String actorType, Long actorId,
+                                                 boolean releaseSeat) {
         Payment payment = lockPayment(paymentId);
         PaymentAttempt attempt = attemptId != null ? paymentAttemptRepository.findById(attemptId).orElse(null) : null;
         if (!payment.getStatus().isOpen()) {
@@ -522,7 +541,34 @@ public class PaymentServiceImpl implements PaymentService {
             paymentAttemptRepository.save(attempt);
         }
         recordAudit(paymentId, actorType, actorId, "PAYMENT_CANCELLED", prev, "CANCELLED", null);
+        if (releaseSeat) {
+            releaseSeatAfterAbandonedCheckout(payment, actorId);
+        }
         return toResponse(payment, attempt);
+    }
+
+    /**
+     * ONLINE checkout ended without money (cancelled / failed / expired): release the booking's seat(s) now.
+     * Caller holds the payment row lock. Pay at Hall is left alone (its order is cancelled to switch method,
+     * and its seat follows the hold). A charge that still lands later is reconciled forward by the webhook:
+     * the booking is revived if the seat is still free, otherwise the money is refunded.
+     */
+    private void releaseSeatAfterAbandonedCheckout(Payment payment, Long userId) {
+        if (payment.getPaymentMethod() != PaymentMethod.ONLINE
+                || payment.getStatus().isOpen() || payment.getStatus().isMoneySettled()) {
+            return;
+        }
+        int released = bookingService.releaseUnpaidHold(payment.getBookingId(), payment.getId(), userId,
+                "Online payment not completed; seat released");
+        if (released > 0) {
+            String status = payment.getStatus().name();
+            payment.setFailureReason(payment.getStatus() == PaymentStatus.CANCELLED
+                    ? SEAT_RELEASED_CANCELLED
+                    : truncate((payment.getFailureReason() != null ? payment.getFailureReason() + ". " : "")
+                            + "Your seat has been released.", 500));
+            paymentRepository.save(payment);
+            recordAudit(payment.getId(), "USER", userId, "SEAT_RELEASED", status, status, released + " seat(s)");
+        }
     }
 
     // ── Retry ────────────────────────────────────────────────────────────────

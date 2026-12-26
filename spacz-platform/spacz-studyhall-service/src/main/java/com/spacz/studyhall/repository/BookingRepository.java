@@ -78,6 +78,17 @@ public interface BookingRepository extends JpaRepository<Booking, Long>, JpaSpec
     int expireIfStale(@Param("id") Long id, @Param("now") Instant now,
                       @Param("pending") BookingStatus pending, @Param("expired") BookingStatus expired);
 
+    /**
+     * Releases one hold now, whatever its hold time, if it is still PENDING (the student abandoned online
+     * checkout). Returns 1 if this call changed it, else 0.
+     */
+    @Modifying(flushAutomatically = true)
+    @Query("""
+            update Booking b set b.status = :expired, b.updatedAt = :now, b.version = b.version + 1
+            where b.id = :id and b.status = :pending""")
+    int releaseHold(@Param("id") Long id, @Param("now") Instant now,
+                    @Param("pending") BookingStatus pending, @Param("expired") BookingStatus expired);
+
     /** Seats in the hall occupied by a CONFIRMED booking or a live PENDING hold overlapping [start, end]. */
     @Query("""
             select distinct b.seat.id from Booking b

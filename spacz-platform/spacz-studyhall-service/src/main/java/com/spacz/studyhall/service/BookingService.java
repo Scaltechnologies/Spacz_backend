@@ -65,6 +65,15 @@ public interface BookingService {
     /** Keeps a PENDING booking's seat held until {@code until} while a payment session is open. */
     void extendHoldForPayment(Long bookingId, java.time.Instant until);
 
+    /**
+     * The student cancelled (or failed) online checkout: the PENDING booking, and every seat still held with it
+     * in the same checkout, is released at once (EXPIRED) instead of blocking the seat until its hold runs out.
+     * Called only by the payment service, inside its transaction, holding the payment row lock. A charge that
+     * still lands later revives the booking if the seat is still free (see {@link #confirmAfterPayment}).
+     * Returns the number of seats released.
+     */
+    int releaseUnpaidHold(Long bookingId, Long paymentId, Long userId, String reason);
+
     BookingResponse cancel(Long userId, Long bookingId, String reason);
 
     PageResponse<BookingResponse> myBookings(Long userId, BookingStatus status, Pageable pageable);

@@ -331,26 +331,104 @@ class PaymentFlowIntegrationTest extends ApiTestSupport {
         long paymentId = payment.path("paymentId").asLong();
         String orderId = payment.path("gatewayOrderId").asText();
 
-        // Checkout dismissed without paying: nothing at the gateway, cancelled directly.
+        // Checkout dismissed without paying: nothing at the gateway, cancelled directly, and the seat is
+        // released at once (not held until the hold runs out).
         when(gateway.fetchOrderStatus(orderId)).thenReturn(GatewayStatusResult.builder()
                 .state(GatewayPaymentState.PENDING).gatewayOrderId(orderId).build());
         send(post("/api/payments/{id}/cancel", paymentId), TestTokens.bearer(student, "USER"), null)
-                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CANCELLED"));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CANCELLED"))
+                .andExpect(jsonPath("$.failureReason").value(org.hamcrest.Matchers.startsWith("Payment failed")));
+        bookingStatus(student, bookingId, "EXPIRED");
+        assertThat(count("select count(*) from payment_audit_events where payment_id = ? and action = 'SEAT_RELEASED'",
+                paymentId)).isEqualTo(1);
 
-        // Retry opens a NEW attempt with a NEW order.
-        JsonNode retried = json(send(post("/api/payments/{id}/retry", paymentId), TestTokens.bearer(student, "USER"), null)
-                .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("PENDING"))
-                .andExpect(jsonPath("$.attemptNumber").value(2)));
-        String secondOrder = retried.path("gatewayOrderId").asText();
-        assertThat(secondOrder).isNotEqualTo(orderId);
+        // A second cancel (app retrying the call) is a no-op.
+        send(post("/api/payments/{id}/cancel", paymentId), TestTokens.bearer(student, "USER"), null)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CANCELLED"));
+        assertThat(count("select count(*) from payment_audit_events where payment_id = ? and action = 'SEAT_RELEASED'",
+                paymentId)).isEqualTo(1);
+
+        // The seat is free for someone else right away; the abandoned checkout can't be resumed.
+        book(IDS.incrementAndGet(), seatId, 8);
+        send(post("/api/payments/{id}/retry", paymentId), TestTokens.bearer(student, "USER"), null)
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.error").value("BOOKING_NOT_PAYABLE"));
 
         // "Dismissed", but the money actually landed: the user's cancel does not win over the gateway.
-        when(gateway.fetchOrderStatus(secondOrder)).thenReturn(captured(secondOrder, "pay_c2", payment.path("amount").asText()));
-        send(post("/api/payments/{id}/cancel", paymentId), TestTokens.bearer(student, "USER"), null)
+        long paidBooking = book(student, secondSeatId, 30).path("id").asLong();
+        JsonNode paid = json(createPayment(student, paidBooking, null, null));
+        String paidOrder = paid.path("gatewayOrderId").asText();
+        when(gateway.fetchOrderStatus(paidOrder)).thenReturn(captured(paidOrder, "pay_c2", paid.path("amount").asText()));
+        send(post("/api/payments/{id}/cancel", paid.path("paymentId").asLong()), TestTokens.bearer(student, "USER"), null)
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("SUCCESS"));
-        bookingStatus(student, bookingId, "CONFIRMED");
-        send(post("/api/payments/{id}/retry", paymentId), TestTokens.bearer(student, "USER"), null)
+        bookingStatus(student, paidBooking, "CONFIRMED");
+        send(post("/api/payments/{id}/retry", paid.path("paymentId").asLong()), TestTokens.bearer(student, "USER"), null)
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.error").value("PAYMENT_ALREADY_SUCCESSFUL"));
+    }
+
+    @Test
+    void cancelAfterTheFailureWebhookStillReleasesTheSeat() throws Exception {
+        long student = IDS.incrementAndGet();
+        long bookingId = book(student, seatId, 31).path("id").asLong();
+        JsonNode payment = json(createPayment(student, bookingId, null, null));
+        long paymentId = payment.path("paymentId").asLong();
+
+        // Razorpay's payment.failed webhook arrives first: payment FAILED, the seat stays held (the student may
+        // still try another method in the same checkout window).
+        deliverWebhook("evt_fail_" + bookingId, payment.path("gatewayOrderId").asText(), "pay_f1",
+                GatewayPaymentState.FAILED, payment.path("amount").asText()).andExpect(status().isOk());
+        assertThat(paymentStatus(paymentId)).isEqualTo("FAILED");
+        bookingStatus(student, bookingId, "PENDING");
+
+        // Then the app reports the closed checkout: the seat is released.
+        send(post("/api/payments/{id}/cancel", paymentId), TestTokens.bearer(student, "USER"), null)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("FAILED"))
+                .andExpect(jsonPath("$.failureReason").value(org.hamcrest.Matchers.containsString("seat has been released")));
+        bookingStatus(student, bookingId, "EXPIRED");
+    }
+
+    @Test
+    void lateChargeAfterACancelledCheckoutRevivesTheBookingWhenTheSeatIsFree() throws Exception {
+        long student = IDS.incrementAndGet();
+        long bookingId = book(student, seatId, 32).path("id").asLong();
+        JsonNode payment = json(createPayment(student, bookingId, null, null));
+        String orderId = payment.path("gatewayOrderId").asText();
+        when(gateway.fetchOrderStatus(orderId)).thenReturn(GatewayStatusResult.builder()
+                .state(GatewayPaymentState.PENDING).gatewayOrderId(orderId).build());
+        send(post("/api/payments/{id}/cancel", payment.path("paymentId").asLong()), TestTokens.bearer(student, "USER"), null)
+                .andExpect(status().isOk());
+        bookingStatus(student, bookingId, "EXPIRED");
+
+        deliverWebhook("evt_latecancel_" + bookingId, orderId, "pay_lc", GatewayPaymentState.SUCCESS,
+                payment.path("amount").asText()).andExpect(status().isOk());
+        assertThat(paymentStatus(payment.path("paymentId").asLong())).isEqualTo("SUCCESS");
+        bookingStatus(student, bookingId, "CONFIRMED");
+    }
+
+    @Test
+    void cancellingTheCheckoutOfAGroupReleasesEverySeat() throws Exception {
+        long student = IDS.incrementAndGet();
+        JsonNode primary = json(send(post("/api/bookings/group"), TestTokens.bearer(student, "USER"),
+                groupBody(List.of(seatId, secondSeatId), 33)).andExpect(status().isCreated()));
+        JsonNode payment = json(createPayment(student, primary.path("id").asLong(), null, null));
+        String orderId = payment.path("gatewayOrderId").asText();
+        when(gateway.fetchOrderStatus(orderId)).thenReturn(GatewayStatusResult.builder()
+                .state(GatewayPaymentState.PENDING).gatewayOrderId(orderId).build());
+
+        send(post("/api/payments/{id}/cancel", payment.path("paymentId").asLong()), TestTokens.bearer(student, "USER"), null)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CANCELLED"));
+        assertThat(count("select count(*) from bookings where group_reference = ? and status = 'EXPIRED'",
+                primary.path("groupReference").asText())).isEqualTo(2);
+    }
+
+    @Test
+    void cancellingAPayAtHallOrderKeepsTheSeatHeldToSwitchMethod() throws Exception {
+        long student = IDS.incrementAndGet();
+        long bookingId = book(student, seatId, 34).path("id").asLong();
+        long paymentId = json(createPayment(student, bookingId, "PAY_AT_HALL", null)).path("paymentId").asLong();
+
+        send(post("/api/payments/{id}/cancel", paymentId), TestTokens.bearer(student, "USER"), null)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CANCELLED"));
+        bookingStatus(student, bookingId, "PENDING");
     }
 
     @Test

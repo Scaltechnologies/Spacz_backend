@@ -482,6 +482,37 @@ public class BookingServiceImpl implements BookingService {
     }
 
     @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public int releaseUnpaidHold(Long bookingId, Long paymentId, Long userId, String reason) {
+        Booking booking = bookingRepository.findById(bookingId).orElse(null);
+        if (booking == null) {
+            return 0;
+        }
+        List<Booking> members = booking.isGrouped()
+                ? bookingRepository.findByGroupReferenceOrderByIdAsc(booking.getGroupReference())
+                : List.of(booking);
+        Instant now = clock.instant();
+        int released = 0;
+        for (Booking member : members) {
+            // Guarded update: only a booking still PENDING is released (and recorded) here, so a concurrent
+            // lifecycle-job expiry or confirmation is never overwritten or recorded twice.
+            if (bookingRepository.releaseHold(member.getId(), now, BookingStatus.PENDING, BookingStatus.EXPIRED) == 1) {
+                entityManager.refresh(member); // the bulk update bypassed the persistence context
+                released++;
+                events.publishEvent(new BookingStatusChangedEvent(member.getId(), BookingStatus.PENDING,
+                        BookingStatus.EXPIRED, ActorType.USER, userId, paymentId, reason));
+                publish(member, "BOOKING_RELEASED", "Payment not completed: seat for booking "
+                        + member.getBookingReference() + " released");
+            }
+        }
+        if (released > 0) {
+            log.info("Released {} held seat(s) of booking {} after payment {} was cancelled", released,
+                    booking.getBookingReference(), paymentId);
+        }
+        return released;
+    }
+
+    @Override
     @Transactional
     public BookingResponse cancel(Long userId, Long bookingId, String reason) {
         Booking booking = ownBooking(userId, bookingId);
