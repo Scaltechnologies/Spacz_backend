@@ -110,7 +110,8 @@ REQUESTED ──approve──► PENDING ──sent to Razorpay──► PROCESS
 
 1. In Razorpay, add the events `refund.created`, `refund.processed` and `refund.failed` to the existing webhook.
 2. Check the Refunds page in the admin panel: everything already `PENDING` will be sent.
-3. Set `PAYMENT_REFUNDS_ENABLED=true` for studyhall-service and restart it.
+3. Set `PAYMENT_REFUNDS_ENABLED=true` for studyhall-service and restart it. On the server this is fixed to `"false"` in
+   `deploy/docker-compose.prod.yml`: change that line and deploy.
 
 ## Business decisions (December 2026)
 

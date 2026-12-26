@@ -90,7 +90,9 @@ services:
       # Online: how much longer a seat waits for a payment the gateway still reports as in progress.
       PAYMENT_MAX_PENDING_WAIT: ${PAYMENT_MAX_PENDING_WAIT:-30m}
       # Off: approved refunds are recorded and wait. On: they are sent to Razorpay (docs/COUPONS_AND_REFUNDS.md).
-      PAYMENT_REFUNDS_ENABLED: ${PAYMENT_REFUNDS_ENABLED:-false}
+      # Fixed to false here (the server .env cannot turn it on) until refunds and refund webhooks are verified with
+      # real Razorpay keys. Then use ${PAYMENT_REFUNDS_ENABLED:-false}; approved refunds are sent as soon as it is true.
+      PAYMENT_REFUNDS_ENABLED: "false"
     volumes:
       # Vendor-uploaded hall photos; must survive redeploys and rollbacks.
       - hallimages:/data/hall-images
